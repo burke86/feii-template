@@ -448,3 +448,15 @@ Caveats to carry forward:
 5. **Single-object fits are not fully converged** (stage-B gradient norms 5-50) and depend on warm starts.
 6. **Pruned line list** comes from 7 early fits; unusual objects may need lines that were dropped.
 7. **Line-space NMF is noisy** (blend degeneracy): judge dimensionality in spectral space / template-mode refits.
+
+## Planned (after the bridge batch): jaxsedfit PR, high-order Balmer series joined to the Balmer continuum
+
+- Current jaxsedfit main: GRAHSP Balmer continuum (`_balmer_continuum_jax`, zero redward of 3646 A); spectral line
+  table stops at broad H-delta, photometric (Mor & Netzer) table at H-gamma; no H-epsilon and up. Host nebular
+  (CIGALE) grid already has narrow H8, H9, H10, H-epsilon and a nebular Balmer jump.
+- Plan: AGN BLR-only series (no AGN narrow high-order lines; host nebular owns those), starting after the last
+  line in each path's table (spectral n = 7; photometric n = 6 or add broad H-delta and start at 7), H-beta broad
+  profile with case-B ratios × one free factor (prior about a factor 3), up to n ≈ 50 broadened with the Balmer
+  continuum velocity so it joins the edge; one implementation for photometric and spectral paths (grid + FFT);
+  test that AGN + host emission over 3646-4000 A is not double counted on a simulated spectrum.
+- PR must include before/after plots of the fit on a real DESI spectrum with a strong small blue bump.
