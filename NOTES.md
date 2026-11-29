@@ -485,3 +485,179 @@ pseudo-continuum again (the earlier optical-only width was about 1,400 km/s; the
 in earlier configurations). The packaged jaxsedfit version shows the same (3 of 4 objects). This undermines the
 learned line strengths and the NMF until fixed: candidates are a prior tying the metal width to the broad H-beta
 width (the literature ratio about 0.7-0.75) or a lower bound, checked against the optical-only fits.
+
+### Slice B and C samples (selected 2026-11-29, 1:01 AM)
+
+Scripts are `code/stream_vac_slices.py` (one streaming pass of the VAC, writes `data/vac_sliceB_z025_045.fits` with
+49,770 spectra and `data/vac_sliceC_z090_130.fits` with 294,331 spectra, same columns as the bridge VAC),
+`code/select_slices.py` (writes `data/slice{B,C}_sample.fits` and `data/slice{B,C}_selection_log.txt`) and
+`code/fetch_slices.py` (SPARCL download, skips existing pickles, verifies each one). `fetch_bridge.py` is unchanged.
+Both tables have a boolean HELD_OUT column.
+
+- Slice B (0.25 < z < 0.45). Cuts as for the bridge. Valid H-beta, optical Fe II and LOGL3000/4200/5100, S/N ≥ 15,
+  BAL_FLAG ≠ 1, host fraction at 5100 A < 0.2, Galactic E(B-V) < 0.08 leave 2,146 objects. LOGL2500 needs z > 0.44, so
+  the curvature check compares the 3000-4200 A and 3000-5100 A colors (2.5 robust sigma), with the red cut at 0.3
+  below the blue peak of the 3000-5100 A color. 1,031 objects pass. The EV1 grid (R_FeII × H-beta FWHM, 2 per cell)
+  gives 30 training objects (cell R 1.5-2.5, FWHM 5000-8000 is empty) plus 5 held out. S/N 26-85.
+- The host cut did not need relaxing, but the host cut is not doing what it seems. Every object with a host
+  decomposition (FRAC_HOST_5100 ≥ 0) lacks LOGL3000, so the valid-measurement cut removes all 190 of them at S/N ≥ 15.
+  All 35 selected objects have FRAC_HOST_5100 = -1 (no host decomposition). The same LOGL3000 requirement applies to
+  the bridge. Host light should still be checked in the fits.
+- Slice C (0.9 < z < 1.3). Valid Mg II, UV Fe II and LOGL2500/3000/4200, S/N ≥ 15, BAL_FLAG ≠ 1, E(B-V) < 0.08 leave
+  8,357 objects. No host cut. Color cut on the 2500-4200 A color (red cut at 0.3 below the blue peak) with the
+  2500-3000 A color difference within 2.5 robust sigma. 6,584 objects pass. Grid of R_FeII,UV = FE_UV_EW / EW(broad
+  Mg II) in quartiles (edges 1.03, 1.23, 1.54) × Mg II FWHM (1000, 2500, 4000, 6000, 10000 km/s), 2 per cell, gives 32
+  training objects plus 5 held out. S/N 23-100. MGII_BR has the same layout as HBETA_BR (index 3 FWHM, index 4 EW).
+- BAL_FLAG is -1 (not evaluated) for every object in both slices, so the BAL cut removes nothing. Mg II BALs in
+  slice C must be screened by eye or in the fits.
+- Held out, slice B: 39627640323181613, 39627796909136949, 39627196259632325, 39627914097983637, 39627829947664115.
+- Held out, slice C: 39633562873367267, 39627654256656874, 39633419142957282, 39627658597767397, 39627812474196296.
+- Spectra: all 72 saved as `data/b<TARGETID>.pkl` (35 for B, 37 for C, none existed before), all pass the checks
+  (finite flux where ivar > 0, key lines covered). Rest coverage of good pixels is about 2510-7840 A for B
+  (blue end 2507-2872 A, red end 6841-7837 A) and about 1570-5150 A for C (blue end 1567-1886 A, red end 4275-5147 A).
+  The pickles add the keys R_FEII_UV and FWHM_MGII. In slice C, R_FEII and FWHM_HB are NaN.
+- Caveat. In the slice B table and pickles R_FEII_UV is 0, not NaN, because UV Fe II is not fitted at these
+  redshifts (FE_UV_EW = 0). Read 0 as not measured. The script now writes NaN but the files were not regenerated.
+
+### Caveat 8 revisited (2026-11-29, 12:40 AM): what drives the metal width to its bound
+
+The entry above blamed the window rule, the Mg II shape and the caps. The saved fits do not support that. The
+metal FWHM was already at the 5,000 km/s bound in 8 of 16 run-3 fits and 16 of 34 run-4 fits, and the same
+objects sit at the bound in every run.
+
+| R_FeII | objects | at bound (run 5) |
+|---|---|---|
+| < 0.4 | 13 | 11 |
+| 0.4-0.8 | 18 | 12 |
+| 0.8-1.2 | 16 | 8 |
+| > 1.2 | 18 | 4 |
+
+- Width vs R_FeII: Spearman -0.47. Width vs H-beta FWHM: +0.44. The metal share of the 4400-5500 A flux is the
+  same (about 8.5%) at the bound and below it.
+- Reading: in weak-iron objects the blends do not pin the width, and the metals become a smooth
+  pseudo-continuum filling whatever the continuum leaves (the prototype has no host and a fixed Balmer
+  continuum). The second broad H-beta component does the same (FWHM 30,000-474,000 km/s in run 5).
+- Broad-H-beta objects should have broader Fe II, but at about 0.75 x FWHM(H-beta) (about 2,700 km/s here), not
+  5,000.
+- Test: the package gained an optional width tie (penalty in ln FWHM around 0.75 x the broad H-beta half-maximum
+  FWHM, H-beta held fixed inside the penalty). The 8-object test (with and without the tie) is in
+  ~/research/feii_template-pkg/validation/width_test.
+
+### Width test result and the very broad component (2026-11-29, 2:25 AM; package on jaxsedfit PR #183)
+
+8 objects, package defaults, with and without the 0.75 x FWHM(H-beta) width tie
+(~/research/feii_template-pkg/validation/width_test, summary_notie.csv and summary_tie075.csv).
+
+- The package (jaxsedfit host, free Balmer continuum) already moves the metal width off the bound: 2 of 8 near
+  5,000 km/s against 6 of 8 in run 5. Those 2 have broad H-beta FWHM 6,600-8,000 km/s, where 0.75 x FWHM(H-beta)
+  is 5,000-6,000 km/s, so the bound is physical there. Metal / H-beta width ratios are 0.3-1.0.
+- The tie changed nothing measurable (chi2, widths, H-gamma and H-delta ratios, metal flux in the H-gamma and
+  H-delta windows all within about 1%). It is kept on as a cheap guard.
+- Package chi2/N matches or beats the prototype in 6 of 8 (largest gains 1.49 to 1.15 and 2.15 to 1.90).
+- Problem found: on the reference object broad H-delta/H-beta = 3.9. The very broad H-beta-shaped component ran
+  to FWHM 57,000 km/s at -7,000 km/s and its H-delta (and He II 4686) flux acts as a smooth continuum at
+  3800-4500 A. Added an H-delta/H-beta prior (0.18, width 0.5 in ln) and a soft 15,000 km/s wall on the broad
+  FWHMs (package commit d512b52). H-delta/H-beta fell only to 2.3 (component at 30,000 km/s, -17,000 km/s, at a
+  cost of about 24 nats): the data want a smooth excess there that nothing else supplies (pass 2 holds the pass-1
+  continuum fixed). Candidate: the optical Fe II quasi-continuum of weak lines below the log gf > -4 cut
+  (Kovacevic-Dojcinovic et al. 2023). The metals do not take this flux (width and H-delta-window flux unchanged),
+  so the basis is not affected; broad H-delta and He II 4686 fluxes are unreliable until this is modeled.
+
+Overnight run started 2:28 AM (~/research/feii_template-pkg/tools/overnight.sh 0.75, log training/overnight_log.txt):
+bridge (51 train + 15 held out), slice C, slice B, masked-NMF basis, template-mode K = 2, 3, 4 on the 25 held-out
+objects, then the 90 new bridge objects.
+
+### Slice A and D samples (selected 2026-11-29, 12:06 PM)
+
+Same scripts as slices B and C, now driven by slice keys: `code/stream_vac_slices.py A D` (one streaming pass, writes
+`data/vac_sliceA_z005_025.fits` with 24,156 spectra and `data/vac_sliceD_z150_220.fits` with 627,225 spectra; these two
+tables also keep LOGL1350, LOGL1700, HALPHA_BR, MGII, CIII_BR, ALIII1857, CIV, HEII1640, SIIV_OIV, CIV_FWHM_MOD and the
+line STAT columns), `code/select_slices.py A` and `code/select_slices.py D` (writes `data/slice{A,D}_sample.fits` and
+`data/slice{A,D}_selection_log.txt`) and `code/fetch_slices.py` (now also importable as `fetch()`). New script
+`code/bal_screen.py`. The refactored `select_slices.py` reproduces the B and C picks and held-out objects exactly
+(checked without writing). Running with no arguments still means B C.
+
+- Slice A (0.05 < z < 0.25). LOGL3000 needs z > 0.2, so the valid-measurement cut asks only for H-beta, optical Fe II,
+  LOGL4200 and LOGL5100, and the color is alpha_nu(4200-5100) with no second color for a curvature check (blue peak
+  -0.97, cut at -1.27). The B host situation does not repeat in the same way: 1,483 of 3,080 objects at S/N ≥ 15 have
+  a host decomposition (85 with FRAC_HOST_5100 < 0.2). The undecomposed objects (-1) have redder 4200-5100 colors
+  (median -1.4 against -0.6 for decomposed objects with host < 0.2), so they are kept only when LOGL5100 is above the
+  slice median (43.51). 718 objects pass, 60 of them decomposed. The decomposed objects are fainter (S/N ≤ 46), so all
+  36 picks are undecomposed objects with LOGL5100 43.59-44.97. Host light must still be checked in the fits. Grid as
+  for B gives 31 training objects (cell R 1.5-2.5, FWHM 5000-8000 has 1 object) plus 5 held out. S/N 32-111.
+- Slice D (1.5 < z < 2.2). Valid Mg II, UV Fe II and LOGL1700/2500/3000, S/N ≥ 15, BAL_FLAG ≠ 1, E(B-V) < 0.08. MGII_BR is
+  valid for almost every object (14,736 of 14,803 at S/N ≥ 15), so the grid uses the Mg II FWHM, not C IV. In this slice
+  the VAC BAL_FLAG is evaluated (values -1, 0, 1) and removes 985 objects. Color cut on alpha_nu(1700-3000) (blue peak
+  -0.42, cut at -0.72) with the 1700-2500 A color difference within 2.5 robust sigma. 10,056 objects pass. R_FeII,UV
+  quartile edges 1.15, 1.35, 1.62. 32 training objects plus 5 held out after the BAL screen. S/N 19-100.
+- BAL screen (`code/bal_screen.py`, plain numpy). 20-pixel boxcar on good pixels. Continuum = cubic in log flux vs log
+  wavelength through the PyQSOFit line-free windows, with iterative clipping of window pixels below 0.92 x or above
+  1.3 x the fit. A line is flagged when a contiguous run at least 1,500 km/s wide sits below 0.85 x continuum within
+  3,000-25,000 km/s blueward of C IV, Si IV, Al III or Mg II (a line is tested when at least half of that range has good
+  pixels). On the slice C sample the screen flags exactly 2 of 37, 39627694878497247 (Al III 2,600, Mg II 7,180 km/s)
+  and 39633419142957282 (held out; Al III 7,660, Mg II 9,150 km/s), the two known BALs. Slice B: 0 of 35. Slice C files
+  are unchanged.
+- In slice D the screen runs inside the selection. Each candidate is downloaded and screened in S/N order, and a
+  flagged object is replaced by the next-best object in the same cell. 44 candidates screened, 7 rejected (C IV troughs,
+  one also Si IV): 39627818488826205, 39633339736394452, 39633278923179863, 39627690461893309, 39633296950297042,
+  39627676691995649, 39633565742270724. Two of these troughs are only 1,700 and 2,200 km/s wide (39627690461893309,
+  39633296950297042). Their pickles stay in data/ but are not in the sample. The widest sub-threshold run among the
+  picks is 1,370 km/s (C IV, 39633421907004476).
+- Slice A: the Mg II trough range starts at 2,566 A rest, below the blue edge at z < 0.25 (blue end ≥ 2,936 A), so the
+  screen tests no line there (0 of 36 flagged, nothing covered).
+- Held out, slice A: 2305843020420877436, 39627597734219160, 39633000270398229, 2305843036438935891, 39628033950223715.
+- Held out, slice D: 39633278931570093, 39627784221368972, 39633353049113314, 39627709688583146, 39628506178521419.
+- Spectra: 80 new pickles (36 for A, 37 for D, 7 rejected BALs). None existed before. All 73 sample pickles pass the
+  checks (finite flux where ivar > 0, H-beta and H-alpha covered for A, C IV and Mg II covered for D). Rest coverage of
+  good pixels is about 2940-9280 A for A (blue end 2936-3400 A, red end 8012-9278 A) and about 1140-3930 A for D (blue
+  end 1135-1440 A, red end 3098-3929 A). In slice A, R_FEII_UV and FWHM_MGII are NaN. In slice D, R_FEII and FWHM_HB are
+  NaN.
+
+### First jaxsedfit test of a K = 3 basis (2026-11-29, 12:30 PM; preliminary)
+
+Basis: masked NMF (line space, loss on 1500 km/s renders), K = 3, 500 iterations, from 81 training fits (bridge +
+slice C, chi2/N <= 3.5); exported by tools/export_basis.py at 900 km/s with the composite outside 1596-5841 A
+(~/research/feii_template-pkg/training/basis_prelim). Fits: plain jaxsedfit (branch agent/feii-basis, PR #183
+setup, spectrum only, MAP), composite vs inline basis (tools/basis_validate.py, figures in
+validation/jaxsedfit_basis/figures).
+
+| object | R_FeII | chi2/N composite -> basis | 2200-3500 A | 3550-3950 A | 4400-5500 A |
+|---|---|---|---|---|---|
+| b39628523287087476 | 0.21 | 3.46 -> 3.41 | 2.74 -> 2.95 | 7.44 -> 6.66 | 2.56 -> 2.56 |
+| b39627539500500995 | 0.79 | 2.14 -> 2.53 | 2.20 -> 2.25 | 3.28 -> 3.13 | 1.84 -> 2.60 |
+
+- The basis Fe II is spiky and gappy: it falls to zero between blends (3000-3100, 3950-4100, 4600-4800 A) where the
+  composite has a smooth floor, and the residuals of the basis fit are positive at 4400-4600 and 4900-5000 A.
+- How the pieces divide: the K components carry only the relative line strengths (shape). Each is rendered at a
+  fixed intrinsic FWHM of 900 km/s (the composite's convention). jaxsedfit broadens the mixture separately with one
+  free Gaussian shared by all components (total FWHM feii_fwhm, prior centered at 3,000 km/s, maximum 10,000 km/s;
+  convolution by sqrt(FWHM^2 - 900^2)) and one shift. Free Fe II parameters: amplitude, K - 1 logits, width, shift.
+- Likely cause (to confirm): the multiplicative line-space NMF drives weak lines to exactly zero, so components keep
+  only strong lines. In the training fits many weak lines blended by the large metal widths (median about
+  3,400 km/s) made a smooth floor; a sparse basis broadened by one Gaussian cannot recover it. Also, the loss
+  compares 1500 km/s renders, so the basis is unconstrained (and can be spiky) on finer scales, which matters when
+  jaxsedfit fits a width below 1500 km/s (narrow-line Seyfert 1s).
+- Options:
+  1. **Spectral-space basis (preferred to try first):** run the masked NMF directly on each fit's rendered metal
+     spectrum (Fe II + Fe III at a common intrinsic width, e.g. 900 km/s, masked to its observed range) instead of on
+     line intensities. Components are then spectra, weak-line floors are kept, and jaxsedfit uses them as they are.
+     Loses the line-space form, so package template-mode fits would need a spectral basis path (or K selection is
+     done in jaxsedfit instead).
+  2. Keep line space but regularize: a minimum-flux floor or smoothness penalty on H, more iterations, or a render
+     width in the loss matched to the intrinsic 900 km/s.
+  3. Render the export at each line's training width distribution rather than one intrinsic width (does not fix the
+     zeroed weak lines).
+
+### Spectral basis and the Ti II / Cr II decision (2026-11-29, 1:05 PM)
+
+- The spectral-space K = 3 basis (tools/build_spectral_basis.py, NMF on each fit's rendered metal spectrum) did no
+  better than the line-space basis on the same 6 objects (composite best overall in 4 of 6 in both cases;
+  validation/jaxsedfit_spectral). So sparsity was not the main cause of the optical shortfall.
+- Both bases excluded Ti II and Cr II, which carry a median 28% (UV 2250-3500 A), 29% (3500-4400 A) and 13%
+  (4400-5500 A) of the training fits' metal flux, much of it between the Fe II blends.
+- Decision (user): include Ti II and Cr II; for jaxsedfit the whole metal blend (Fe II, Fe III, Ti II, Cr II) is the
+  "Fe II" template. The spectral basis was rebuilt that way (training/basis_prelim/feii_desi_nmf_spectral_all_K3.npz,
+  relative error 0.516) and is being tested on the same 6 objects (validation/jaxsedfit_spectral_all).
+- Masked-NMF artifact: with only slice C covering 1596-2250 A, one component became a slice-C-only far-UV piece (its
+  weight scale is not comparable). Slice D overlap or a smoothness tie should fix this. Bases now put every mean
+  weight at 1 (components scaled to their typical amplitude) so the N(0, 1) logit prior does not pin small ones.

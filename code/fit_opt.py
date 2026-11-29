@@ -201,7 +201,13 @@ if mode == "line":
             fac = (1.0 + (ratio / MINOR_FLUX_CAP) ** 4) ** -0.25  # about 1 well below the cap, about cap/ratio above it
             out_ = out_ * (1.0 - ms_ + ms_ * fac)
         return out_
+    TEMPLATE = os.environ.get("TEMPLATE")  # npz with line_keys and H (K x lines): template-mode fit
+    if TEMPLATE:
+        _tz = np.load(TEMPLATE, allow_pickle=True); _pos = {k_: i_ for i_, k_ in enumerate(_tz["line_keys"])}
+        TMPL_H = jnp.asarray(np.stack([[_tz["H"][k_][_pos[kk_]] if kk_ in _pos else 0.0 for kk_ in LINE_KEYS_ALL] for k_ in range(_tz["H"].shape[0])]))
+        print(f"  template mode: K = {TMPL_H.shape[0]} components from {TEMPLATE}")
     def inten_render(p):  # per-line intensities exactly as rendered by the one-zone model (window rules applied)
+        if TEMPLATE: return (jnp.exp(p["log_tmpl"]) @ TMPL_H) * FILT['v']
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         up_l, lo_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
         if MGWIN:
@@ -211,6 +217,8 @@ if mode == "line":
             th_m = th_m * (1 - in_mgwin)
         return minor_flux_cap(sp_amp(p)[sidx] * base0 / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)) * FILT['v']
     def metals_grid(p):
+        if TEMPLATE:
+            return broaden(deposit(lw, inten_render(p), p["v_fe"]), 300.0 + 4700.0 * jax.nn.sigmoid(p["u_fw1"]))
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         if ESCAPE:
             # Sobolev escape: I = A_s * P_up * gf / lambda^3 * beta(tau), tau = tau0_s * gf * lambda * P_low
@@ -334,6 +342,7 @@ if CONT_FROM:
     print("continuum fixed from", CONT_FROM, {k_: float(v) for k_, v in CONT_FIXED.items()})
 p0["log_ho"] = jnp.asarray(0.0); p0["log_fn_extra"] = jnp.full(3, jnp.log(10.0))
 p0["mg_log_ftot"] = jnp.log(900.0); p0["mg_log_scale"] = jnp.asarray(0.0); p0["v_mg"] = jnp.asarray(0.0)
+if mode == "line" and TEMPLATE: p0["log_tmpl"] = jnp.full(TMPL_H.shape[0], jnp.log(float(os.environ.get("TMPL_INIT", "3000")) / TMPL_H.shape[0]))
 SP_ANCHOR = None  # set after the warm start when SP_ANCHOR=1
 MGHB_PRIOR = os.environ.get("MGHB_PRIOR", "0") == "1"
 HGHB_PRIOR = os.environ.get("HGHB_PRIOR", "0") == "1"
