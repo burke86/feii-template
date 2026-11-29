@@ -16,7 +16,7 @@ for k, (tag, title) in enumerate(zip(tags, titles)):
     f = pickle.load(open(f"{D}/data/" + (tag if tag.startswith("fit") else f"fit4_{tag}") + ".pkl", "rb")); ax, axr = axes[3 * k], axes[3 * k + 1]
     w = f["w"]
     for a in (ax, axr):
-        a.axvspan(3550, 3950, color="#fbd38d", alpha=0.35, zorder=0, label=("Balmer-edge window (never fitted)" if SHOW_WINDOWS else "masked (Balmer edge)") if a is ax else None)
+        a.axvspan(3550, 3950, color="#fbd38d", alpha=0.35, zorder=0, label=("Balmer-edge window (never fitted)" if SHOW_WINDOWS else "Balmer-edge region") if a is ax else None)
         for i, (c0, dv) in enumerate(WINDOWS if SHOW_WINDOWS else []):
             a.axvspan(c0 * (1 - dv / C), c0 * (1 + dv / C), color="0.88", zorder=0, label="line windows (excluded from metal fit)" if (a is ax and i == 0) else None)
     ax.plot(w, f["y"], color=PLOT_COLORS["data"], lw=0.6, label="data", zorder=2, rasterized=True)

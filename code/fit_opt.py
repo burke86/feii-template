@@ -145,7 +145,12 @@ if mode == "line":
     _minor = {"TiII", "CrII"}; _tsm = float(os.environ.get("TERM_SIG_MINOR", "3.0"))
     sig_up = jnp.asarray([_tsm if u.split(":")[0] in _minor else 3.0 for u in unames]); sig_lo = jnp.asarray([_tsm if u.split(":")[0] in _minor else 3.0 for u in lnames])
     MGWIN = os.environ.get("MGWIN", "0") == "1"
-    in_mgwin = jnp.asarray((np.abs(lwave - 2798.75) < 2798.75 * 5000.0 / C).astype(float))  # lines within +-5000 km/s of Mg II
+    _win_centers = [2798.75]
+    if os.environ.get("LINEWIN", "0") == "1":  # same rule under every strong broad line
+        MGWIN = True; _win_centers += [4862.68, 4341.68, 4102.89, 4687.02]
+    in_mgwin = jnp.asarray(np.any([np.abs(lwave - c_) < c_ * 5000.0 / C for c_ in _win_centers], axis=0).astype(float))  # lines within +-5000 km/s
+    in_mg_only = jnp.asarray((np.abs(lwave - 2798.75) < 2798.75 * 5000.0 / C).astype(float))
+    FE_MGWIN = 1.0 if os.environ.get("FE_MGWIN", "0") == "1" else 0.0  # Fe II under Mg II also follows species-mean terms
     def species_mean(th, sp):
         ns = len(snames)
         return jax.ops.segment_sum(th, sp, ns) / jnp.maximum(jax.ops.segment_sum(jnp.ones_like(th), sp, ns), 1.0)
@@ -189,7 +194,7 @@ if mode == "line":
         else:
             up_l, lo_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
             if MGWIN:  # same rule as the two-zone path: under Mg II, minor species use species-mean terms, Fe II no multiplet deviation
-                pred = in_mgwin * (1.0 - fe_mask)
+                pred = in_mgwin * (1.0 - fe_mask) + FE_MGWIN * in_mg_only * fe_mask
                 up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
                 lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
                 th_m = th_m * (1 - in_mgwin)
@@ -203,7 +208,7 @@ if mode == "line":
             th_lo2_eff = tied(p["th_lo2"], m_lo, lo_sp)
             up_l, lo_l, lo2_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], th_lo2_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
             if MGWIN:  # under Mg II: minor species follow their species-mean terms; Fe II keeps its terms but no multiplet deviation
-                pred = in_mgwin * (1.0 - fe_mask)
+                pred = in_mgwin * (1.0 - fe_mask) + FE_MGWIN * in_mg_only * fe_mask
                 up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
                 lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
                 lo2_l = (1 - pred) * lo2_l + pred * species_mean(th_lo2_eff, lo_sp)[sidx]
@@ -303,6 +308,7 @@ if CONT_FROM:
     print("continuum fixed from", CONT_FROM, {k_: float(v) for k_, v in CONT_FIXED.items()})
 p0["log_ho"] = jnp.asarray(0.0); p0["log_fn_extra"] = jnp.full(3, jnp.log(10.0))
 MGHB_PRIOR = os.environ.get("MGHB_PRIOR", "0") == "1"
+HGHB_PRIOR = os.environ.get("HGHB_PRIOR", "0") == "1"
 def _moment_fwhm(f, mu, sd):
     f = f / jnp.sum(f); m = jnp.sum(f * mu)
     return 2.3548 * jnp.sqrt(jnp.sum(f * (sd ** 2 + mu ** 2)) - m ** 2)
@@ -320,7 +326,10 @@ def loss(p):
     r = 0.5 * jnp.sum(WT * ((y - model(p)) / sig) ** 2) + metal_prior(p)
     if SLOPE_PRIOR: r += 0.5 * ((p["alpha"] + 1.5) / 0.5) ** 2
     if BALMER_FIT: r += 0.5 * (p["log_ho"] / 0.7) ** 2
-    if MGHB_PRIOR: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2  # typical quasar power-law slope (f_lambda)
+    if MGHB_PRIOR: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2
+    if HGHB_PRIOR:  # broad H-gamma / H-beta flux ratio ~ 0.35 within a factor of about 1.5
+        _ib, _ig = list(BROAD).index("Hb"), list(BROAD).index("Hg")
+        r += 0.5 * ((jnp.log(jnp.sum(jnp.exp(p["log_fb"][_ig])) / jnp.sum(jnp.exp(p["log_fb"][_ib]))) - jnp.log(0.35)) / 0.405) ** 2  # typical quasar power-law slope (f_lambda)
     r += 0.5 * ((p["log_fwhm_n"] - jnp.log(500.0)) / 0.7) ** 2 + 0.5 * (p["v_n"] / 300) ** 2
     r += 0.5 * (p["v_b"][0] / 1000) ** 2 + 0.5 * (p["v_b"][1] / 2000) ** 2
     r += 0.5 * ((p["log_fwhm_b"][0] - jnp.log(2000.0)) / 1.0) ** 2 + 0.5 * ((p["log_fwhm_b"][1] - jnp.log(6000.0)) / 0.7) ** 2
@@ -368,6 +377,9 @@ if INIT_FROM:
     _ip = _remap_terms(pickle.load(open(f"{D}/data/fitopt_{INIT_FROM}.pkl", "rb"))["params"])
     for k_, v in _ip.items():
         if k_ in p0 and np.shape(p0[k_]) == np.shape(v): p0[k_] = jnp.asarray(v)
+    if os.environ.get("RESET_LINE_AMPS", "0") == "1":  # line fluxes are object-specific: never inherit (a tiny inherited log flux has no gradient)
+        for k_ in ("log_fb", "log_fn", "log_fn_extra", "mg_log_f"):
+            p0[k_] = jnp.maximum(jnp.asarray(p0[k_]), jnp.log(30.0)) if k_ != "log_fn_extra" else jnp.full(np.shape(p0[k_]), jnp.log(30.0))
     if BOUNDED and os.environ.get("SRC_BOUNDED", "0") != "1":
         fw1_0 = float(np.clip(np.exp(_ip["log_fwhm_fe"]), 400, 4500))
         p0["u_fw1"] = jnp.log((fw1_0 - 300) / 4700) - jnp.log(1 - (fw1_0 - 300) / 4700)
@@ -411,6 +423,8 @@ _k = (np.asarray(w) > 5000) & (np.asarray(w) < 5500) & (wt_np > 0)
 print("  chi2/n in 5000-5500 A (unmasked pixels): %.2f" % np.mean(np.asarray((y - mod) / sig)[_k] ** 2))
 _kb = (np.asarray(w) > 3550) & (np.asarray(w) < 3950)
 if _kb.any(): print("  chi2/n in the Balmer-edge window 3550-3950 A: %.2f; high-order Balmer factor %.2f" % (np.mean(np.asarray((y - mod) / sig)[_kb] ** 2), float(np.exp(p.get("log_ho", 0.0)))))
+_ib_, _ig_ = list(BROAD).index("Hb"), list(BROAD).index("Hg")
+print(f"  broad H-gamma / H-beta flux ratio: {float(jnp.sum(jnp.exp(p['log_fb'][_ig_])) / jnp.sum(jnp.exp(p['log_fb'][_ib_]))):.3f}")
 print(f"  broad Mg II / H-beta second-moment FWHM: {float(mg_fwhm_eff(p)):.0f} / {float(hb_fwhm_eff(p)):.0f} km/s")
 if mode == "line": print("  species amplitudes / Fe II:", {s_: round(float(sp_amp(p)[i_] / sp_amp(p)[IFE]), 3) for i_, s_ in enumerate(snames)})
 # Mg II diagnostics on a fine grid: total flux and broad FWHM
