@@ -319,6 +319,53 @@ def metal_width_tie(feii, blr, cfg) -> Callable | None:
     return penalty
 
 
+def hdelta_ratio_penalty(blr, cfg) -> Callable | None:
+    """Log-normal penalty on the broad H-delta / H-beta total flux ratio (``cfg.hd_hb_ratio``), or None."""
+    if cfg.hd_hb_ratio is None:
+        return None
+    names = list(blr.metadata["line_names"])
+    other = [n for n in names if n not in ("Hb", "Hg")]
+    if "Hd" not in other:
+        return None
+    i_hd = other.index("Hd")
+    s_hb, s_other = custom_site(blr, "log_f_hb"), custom_site(blr, "log_f_other")
+    center, sigma = float(cfg.hd_hb_ratio[0]), float(cfg.hd_hb_ratio[1])
+
+    def penalty(params):
+        f_hb = jnp.sum(jnp.exp(params[s_hb]))
+        f_hd = jnp.sum(jnp.exp(params[s_other][i_hd]))
+        return 0.5 * ((jnp.log(f_hd / f_hb) - jnp.log(center)) / sigma) ** 2
+
+    return penalty
+
+
+def broad_width_wall(blr, cfg) -> Callable | None:
+    """One-sided soft wall on the broad-component FWHMs above ``cfg.broad_fwhm_max`` (or None)."""
+    if cfg.broad_fwhm_max is None:
+        return None
+    site = custom_site(blr, "log_fwhm_b")
+    log_max = float(np.log(cfg.broad_fwhm_max))
+
+    def penalty(params):
+        excess = jax.nn.softplus((jnp.asarray(params[site]) - log_max) / 0.02) * 0.02
+        return 0.5 * jnp.sum((excess / 0.1) ** 2)
+
+    return penalty
+
+
+def line_penalties(blr, cfg) -> Callable | None:
+    """All broad-line penalties of the package optimizer (H-delta/H-beta ratio, broad width wall)."""
+    return combine_penalties(hdelta_ratio_penalty(blr, cfg), broad_width_wall(blr, cfg))
+
+
+def combine_penalties(*penalties) -> Callable | None:
+    """Sum of the given penalty functions (None entries ignored), or None if there are none."""
+    active = [p for p in penalties if p is not None]
+    if not active:
+        return None
+    return lambda params: sum(p(params) for p in active)
+
+
 # ---- helpers on site names -----------------------------------------------------------------------
 
 def custom_site(component, param: str) -> str:
@@ -464,7 +511,7 @@ def _pass1(problem: Problem, i: int, spec: Spectrum, blr, settings: FitSettings,
         values = _zero_jitter(values, sites)
     opt = (optimizers or {}).get("pass1")
     if opt is None:
-        opt = Optimizer(full, tf)
+        opt = Optimizer(full, tf, penalty=line_penalties(blr, settings.lines))
         if optimizers is not None:
             optimizers["pass1"] = opt
     free_all = [k for k in sites if settings.fit_jitter or "jitter" not in k]
@@ -619,7 +666,8 @@ def fit_spectra(specs: Sequence[Spectrum], settings: FitSettings | None = None, 
             values = _zero_jitter(values, sites)
         opt = cache2.get("opt")
         if opt is None:
-            opt = cache2["opt"] = Optimizer(full, tf, penalty=metal_width_tie(feii, blr, s.feii))
+            opt = cache2["opt"] = Optimizer(full, tf, penalty=combine_penalties(
+                metal_width_tie(feii, blr, s.feii), line_penalties(blr, s.lines)))
         fixed = set(_continuum_sites(sites)) if s.two_pass else set()
         free_all = [k for k in sites if k not in fixed and (s.fit_jitter or "jitter" not in k)]
         term_sites = {custom_site(feii, p) for p in ("theta", "th_up", "th_lo") if p in feii.parameter_priors}

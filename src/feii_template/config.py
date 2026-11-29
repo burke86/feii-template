@@ -154,6 +154,17 @@ class LineModelConfig:
     hg_hb_ratio : tuple of float
         Broad H-gamma / H-beta flux-ratio prior: (center, width in ln ratio)
         (``HGHB_PRIOR``; 0.35 within about a factor of 1.5).
+    hd_hb_ratio : tuple of float or None
+        Broad H-delta / H-beta total flux-ratio prior (center, width in ln ratio),
+        applied by the package optimizer as a penalty. Without it broad H-delta can
+        absorb Fe II blend or high-order-series flux near 4100 Å (H-delta/H-beta ran to
+        about 4 in one object). The default 0.18 lies between typical broad-line values
+        (0.1-0.2) and case B (0.26). None disables it.
+    broad_fwhm_max : float or None
+        Soft upper wall (km/s) on the FWHM of each broad H-beta-shaped component,
+        applied by the package optimizer (a one-sided penalty rising over about 10% in
+        FWHM). Without it the very broad component ran to 30,000-470,000 km/s and its
+        line fluxes acted as a smooth continuum. None disables it.
     high_order_balmer : bool
         Add the high-order Balmer series (H-epsilon to H50) with the broad H-beta
         profile and case-B ratios x one free factor (``BALMER_FIT``).
@@ -169,6 +180,8 @@ class LineModelConfig:
     mgii_narrow_cap: float = 0.3
     mgii_narrow_fwhm_max: float = 2500.0
     hg_hb_ratio: tuple[float, float] = (0.35, 0.405)
+    hd_hb_ratio: tuple[float, float] | None = (0.18, 0.5)
+    broad_fwhm_max: float | None = 15000.0
     high_order_balmer: bool = True
     high_order_sigma: float = 0.7
     broad_lines: dict[str, float] = field(

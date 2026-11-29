@@ -150,6 +150,28 @@ def test_metal_width_tie_moves_the_metals_only():
         assert np.all(np.asarray(grads[custom_site(blr, k)]) == 0.0)
 
 
+def test_hdelta_ratio_penalty():
+    """The H-delta/H-beta penalty is zero at the prior center, grows away from it, and can be switched off."""
+    import dataclasses
+
+    from feii_template.fitting import combine_penalties, custom_site, hdelta_ratio_penalty
+
+    cfg = LineModelConfig()
+    blr = make_broad_line_component(cfg)
+    other = [n for n in blr.metadata["line_names"] if n not in ("Hb", "Hg")]
+    f_other = np.full((len(other), 2), np.log(1.0))
+    f_other[other.index("Hd")] = np.log(0.18 * 10.0 / 2.0)  # total H-delta = 0.18 x total H-beta (10)
+    params = {custom_site(blr, "log_f_hb"): jnp.log(jnp.array([5.0, 5.0])), custom_site(blr, "log_f_other"): jnp.asarray(f_other)}
+    pen = hdelta_ratio_penalty(blr, cfg)
+    assert float(pen(params)) < 1e-10
+    f_other[other.index("Hd")] = np.log(4.0 * 10.0 / 2.0)  # H-delta/H-beta = 4, as in the reference object
+    params[custom_site(blr, "log_f_other")] = jnp.asarray(f_other)
+    assert float(pen(params)) > 15.0
+    assert hdelta_ratio_penalty(blr, dataclasses.replace(cfg, hd_hb_ratio=None)) is None
+    assert combine_penalties(None, None) is None
+    assert float(combine_penalties(pen, None)(params)) == float(pen(params))
+
+
 def test_tiny_end_to_end_fit():
     """A short single-pass jaxsedfit fit of a synthetic spectrum reaches a good chi2 and recovers the metals."""
     from feii_template.fitting import fit_spectrum
