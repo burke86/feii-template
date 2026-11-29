@@ -29,8 +29,8 @@ for summary in root.glob(f"{args.label}_*/summary.jsonl"):
         r = json.loads(line)
         chi2[r["object"]] = r["chi2_n"]
 files, skipped = [], []
-for sl, key in (("bridge", "bridge_train"), ("sliceB", "sliceB_train"), ("sliceC", "sliceC_train"),
-                ("bridge", "bridge_new")):
+for sl, key in (("bridge", "bridge_train"), ("sliceA", "sliceA_train"), ("sliceB", "sliceB_train"),
+                ("sliceC", "sliceC_train"), ("sliceD", "sliceD_train"), ("bridge", "bridge_new")):
     for o in split.get(key, []):
         f = root / f"{args.label}_{sl}" / f"fit_{o}.pkl"
         if f.exists():
