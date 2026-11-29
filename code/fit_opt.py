@@ -66,7 +66,13 @@ def balmer_raw(l):
     return jnp.where(l < 3646.0, b * (1 - jnp.exp(-(l / 3646.0) ** 3)), 0.0)
 BC_GRID = balmer_raw(grid) / balmer_raw(jnp.asarray(3000.0))
 SIG_MIN, SIG_MAX, SHIFT_MAX = 0.004, 0.05, 0.015  # jaxsedfit BROAD_LINE_WIDTH and BROAD_MAX_LOG_SHIFT
+MG_HBSHAPE = os.environ.get("MG_HBSHAPE", "0") == "1"  # broad Mg II takes the broad H-beta two-component profile
+def mg_broad_flux(p):
+    return jnp.exp(p["mg_log_ftot"]) if MG_HBSHAPE else jnp.sum(jnp.exp(p["mg_log_f"]))
 def mgii_broad(p, wave):
+    if MG_HBSHAPE:
+        ib_ = list(BROAD).index("Hb"); fb_ = jnp.exp(p["log_fb"][ib_]); frac_ = fb_ / jnp.sum(fb_); s_ = jnp.exp(p["mg_log_scale"])
+        return sum(gauss(wave, MGII * (1 + (p["v_b"][k] + p["v_mg"]) / C), jnp.exp(p["log_fwhm_b"][k]) * s_, jnp.exp(p["mg_log_ftot"]) * frac_[k]) for k in range(2))
     sig_ln = SIG_MIN + (SIG_MAX - SIG_MIN) * jax.nn.sigmoid(p["mg_u_sig"]); sh = SHIFT_MAX * jnp.tanh(p["mg_u_shift"])
     return sum(gauss_ln(wave, MGII, sig_ln[k], sh[k], jnp.exp(p["mg_log_f"][k])) for k in range(2))
 
@@ -288,7 +294,7 @@ def components(p):
     for i, (nm, c0) in enumerate(NARROW.items()):
         fl = jnp.exp(p["log_fn"][names.index("OIII5007")]) / 2.98 if nm == "OIII4959" else jnp.exp(p["log_fn"][i])
         if nm == "MgII_na" and MGNA_CAP > 0:  # narrow Mg II <= MGNA_CAP x broad Mg II flux
-            f_br = jnp.sum(jnp.exp(p["mg_log_f"])); fl = MGNA_CAP * f_br * jax.nn.sigmoid(p["log_fn"][i] - jnp.log(0.5 * MGNA_CAP * f_br))
+            f_br = mg_broad_flux(p); fl = MGNA_CAP * f_br * jax.nn.sigmoid(p["log_fn"][i] - jnp.log(0.5 * MGNA_CAP * f_br))
         g_ = gauss(w, c0 * (1 + p["v_n"] / C), jnp.exp(p["log_fwhm_n"]), fl)
         if nm == "MgII_na": mg = mg + g_
         else: other = other + g_
@@ -307,6 +313,7 @@ if CONT_FROM:
     CONT_FIXED = {k_: jnp.asarray(_cf[k_]) for k_ in CONT_KEYS}
     print("continuum fixed from", CONT_FROM, {k_: float(v) for k_, v in CONT_FIXED.items()})
 p0["log_ho"] = jnp.asarray(0.0); p0["log_fn_extra"] = jnp.full(3, jnp.log(10.0))
+p0["mg_log_ftot"] = jnp.log(900.0); p0["mg_log_scale"] = jnp.asarray(0.0); p0["v_mg"] = jnp.asarray(0.0)
 SP_ANCHOR = None  # set after the warm start when SP_ANCHOR=1
 MGHB_PRIOR = os.environ.get("MGHB_PRIOR", "0") == "1"
 HGHB_PRIOR = os.environ.get("HGHB_PRIOR", "0") == "1"
@@ -328,7 +335,8 @@ def loss(p):
     if SLOPE_PRIOR: r += 0.5 * ((p["alpha"] + 1.5) / 0.5) ** 2
     if BALMER_FIT: r += 0.5 * (p["log_ho"] / 0.7) ** 2
     if SP_ANCHOR is not None: r += 0.5 * jnp.sum(((p["log_sp"] - SP_ANCHOR) / 3.0) ** 2)  # keep species amplitudes out of the zero-gradient region
-    if MGHB_PRIOR: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2
+    if MGHB_PRIOR and not MG_HBSHAPE: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2
+    if MG_HBSHAPE: r += 0.5 * (p["mg_log_scale"] / 0.25) ** 2 + 0.5 * (p["v_mg"] / 1000.0) ** 2
     if HGHB_PRIOR:  # broad H-gamma / H-beta flux ratio ~ 0.35 within a factor of about 1.5
         _ib, _ig = list(BROAD).index("Hb"), list(BROAD).index("Hg")
         r += 0.5 * ((jnp.log(jnp.sum(jnp.exp(p["log_fb"][_ig])) / jnp.sum(jnp.exp(p["log_fb"][_ib]))) - jnp.log(0.35)) / 0.405) ** 2  # typical quasar power-law slope (f_lambda)
@@ -380,7 +388,7 @@ if INIT_FROM:
     for k_, v in _ip.items():
         if k_ in p0 and np.shape(p0[k_]) == np.shape(v): p0[k_] = jnp.asarray(v)
     if os.environ.get("RESET_LINE_AMPS", "0") == "1":  # line fluxes are object-specific: never inherit (a tiny inherited log flux has no gradient)
-        for k_ in ("log_fb", "log_fn", "log_fn_extra", "mg_log_f"):
+        for k_ in ("log_fb", "log_fn", "log_fn_extra", "mg_log_f", "mg_log_ftot"):
             p0[k_] = jnp.maximum(jnp.asarray(p0[k_]), jnp.log(30.0)) if k_ != "log_fn_extra" else jnp.full(np.shape(p0[k_]), jnp.log(30.0))
     if BOUNDED and os.environ.get("SRC_BOUNDED", "0") != "1":
         fw1_0 = float(np.clip(np.exp(_ip["log_fwhm_fe"]), 400, 4500))
@@ -428,6 +436,7 @@ _kb = (np.asarray(w) > 3550) & (np.asarray(w) < 3950)
 if _kb.any(): print("  chi2/n in the Balmer-edge window 3550-3950 A: %.2f; high-order Balmer factor %.2f" % (np.mean(np.asarray((y - mod) / sig)[_kb] ** 2), float(np.exp(p.get("log_ho", 0.0)))))
 _ib_, _ig_ = list(BROAD).index("Hb"), list(BROAD).index("Hg")
 print(f"  broad H-gamma / H-beta flux ratio: {float(jnp.sum(jnp.exp(p['log_fb'][_ig_])) / jnp.sum(jnp.exp(p['log_fb'][_ib_]))):.3f}")
+if MG_HBSHAPE: print(f"  Mg II with H-beta shape: width scale {float(jnp.exp(p['mg_log_scale'])):.2f}, offset {float(p['v_mg']):.0f} km/s, broad flux {float(mg_broad_flux(p)):.0f}")
 print(f"  broad Mg II / H-beta second-moment FWHM: {float(mg_fwhm_eff(p)):.0f} / {float(hb_fwhm_eff(p)):.0f} km/s")
 if mode == "line": print("  species amplitudes / Fe II:", {s_: round(float(sp_amp(p)[i_] / sp_amp(p)[IFE]), 3) for i_, s_ in enumerate(snames)})
 # Mg II diagnostics on a fine grid: total flux and broad FWHM
