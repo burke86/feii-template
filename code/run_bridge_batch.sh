@@ -5,7 +5,7 @@
 # warm-started from the best reference fit with staged release. One fit at a time. Resumable.
 # Usage: run_bridge_batch.sh [object names...]   (default: reference + all bridge objects)
 cd /Users/colinburke/research/feii_template
-export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=4"
+export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=${NTHREADS:-4}"
 DROP=(b39633507353365897 b39628517146628054)   # strong narrow absorbers / possible LoBAL
 OBJS=(09d2a2d9 $(ls data/b*.pkl | sed 's#data/##; s#.pkl##'))
 [ $# -gt 0 ] && OBJS=($@)
