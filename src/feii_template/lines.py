@@ -65,6 +65,19 @@ def _ho_grid():
     return grid, vk
 
 
+NARROW_FWHM_MIN = 100.0
+
+
+def narrow_mgii_fwhm(params, md):
+    """Narrow Mg II FWHM (km/s): a sigmoid between 100 km/s and ``mgii_narrow_fwhm_max``."""
+    return NARROW_FWHM_MIN + (md["mgn_fwhm_max"] - NARROW_FWHM_MIN) * jax.nn.sigmoid(params["mgn_u_fwhm"])
+
+
+def _u_for_fwhm(fwhm, fmax):
+    x = (fwhm - NARROW_FWHM_MIN) / (fmax - NARROW_FWHM_MIN)
+    return float(np.log(x / (1 - x)))
+
+
 def broad_line_parts(wave, params, md):
     """Rendered line parts (F units, per Å) at rest wavelengths ``wave``.
 
@@ -102,7 +115,7 @@ def broad_line_parts(wave, params, md):
     cap = md["mgii_narrow_cap"]
     f_na = cap * f_mg * jax.nn.sigmoid(params["mgn_u"]) if cap > 0 else jnp.exp(params["mgn_u"])
     v_n = md["narrow_v_sigma"] * params["mgn_v_std"]
-    out["mgii_narrow"] = _gauss(wave, MGII_WAVE * (1 + v_n / C_KMS), jnp.exp(params["mgn_log_fwhm"]), f_na)
+    out["mgii_narrow"] = _gauss(wave, MGII_WAVE * (1 + v_n / C_KMS), narrow_mgii_fwhm(params, md), f_na)
     if md["high_order_balmer"]:
         grid, vk = md["ho_grid"], md["ho_vk"]
         ng = grid.shape[0]
@@ -145,6 +158,7 @@ def make_broad_line_component(config: LineModelConfig | None = None, *, name: st
         "v_sigma": (1000.0, 2000.0), "mgii_hbeta_shape": bool(cfg.mgii_hbeta_shape),
         "mg_offset_sigma": float(cfg.mgii_offset_sigma_kms), "mg_default_fwhm": 4000.0,
         "mgii_narrow_cap": float(cfg.mgii_narrow_cap), "narrow_v_sigma": 300.0,
+        "mgn_fwhm_max": float(cfg.mgii_narrow_fwhm_max),
         "high_order_balmer": bool(cfg.high_order_balmer), "ho_wave": ho_wave, "ho_ratio": ho_ratio,
         "ho_grid": grid, "ho_vk": vk,
     }
@@ -161,7 +175,7 @@ def make_broad_line_component(config: LineModelConfig | None = None, *, name: st
         "v_mg_std": dist.Normal(0.0, 1.0),
         "mgn_u": dist.Normal(0.0, flux_sigma),
         "mgn_v_std": dist.Normal(0.0, 1.0),
-        "mgn_log_fwhm": dist.Normal(float(np.log(500.0)), 0.7),
+        "mgn_u_fwhm": dist.Normal(_u_for_fwhm(500.0, cfg.mgii_narrow_fwhm_max), 1.5),
     }
     if cfg.high_order_balmer:
         priors["log_ho"] = dist.Normal(0.0, float(cfg.high_order_sigma))
@@ -169,13 +183,14 @@ def make_broad_line_component(config: LineModelConfig | None = None, *, name: st
                                  metadata=md, frame="rest", flux_unit="fnu_mjy")
 
 
-def default_line_init(flux: float = 300.0) -> dict:
+def default_line_init(flux: float = 300.0, config: LineModelConfig | None = None) -> dict:
     """Starting values of the broad-line component (the prototype's defaults)."""
+    cfg = config or LineModelConfig()
     return {
         "v_b_std": np.zeros(2), "log_fwhm_b": np.log([2000.0, 6000.0]), "log_f_hb": np.full(2, np.log(flux)),
         "log_hg_hb": np.log(0.35), "hg_split": 0.0, "log_f_other": np.full((4, 2), np.log(flux)),
         "mg_log_flux": np.log(3.0 * flux), "mg_log_scale": 0.0, "v_mg_std": 0.0, "mgn_u": 0.0, "mgn_v_std": 0.0,
-        "mgn_log_fwhm": np.log(500.0), "log_ho": 0.0,
+        "mgn_u_fwhm": _u_for_fwhm(500.0, cfg.mgii_narrow_fwhm_max), "log_ho": 0.0,
     }
 
 

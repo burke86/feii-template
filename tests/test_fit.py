@@ -57,8 +57,11 @@ def test_mgii_matches_prototype():
     f_br = np.exp(q["mg_log_ftot"])
     p.update(v_b_std=np.asarray(q["v_b"]) / np.array([1000.0, 2000.0]), log_fwhm_b=np.asarray(q["log_fwhm_b"]),
              log_f_hb=np.asarray(q["log_fb"])[ib], mg_log_flux=q["mg_log_ftot"], mg_log_scale=q["mg_log_scale"],
-             v_mg_std=q["v_mg"] / 1000.0, mgn_v_std=q["v_n"] / 300.0, mgn_log_fwhm=q["log_fwhm_n"],
+             v_mg_std=q["v_mg"] / 1000.0, mgn_v_std=q["v_n"] / 300.0,
              mgn_u=q["log_fn"][0] - np.log(0.5 * 0.3 * f_br))
+    from feii_template.lines import _u_for_fwhm
+
+    p["mgn_u_fwhm"] = _u_for_fwhm(float(np.exp(q["log_fwhm_n"])), comp.metadata["mgn_fwhm_max"])
     w = jnp.asarray(L["w"])
     parts = broad_line_parts(w, p, comp.metadata)
     mg = np.asarray(parts["mgii_broad"] + parts["mgii_narrow"])

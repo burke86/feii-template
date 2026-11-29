@@ -485,7 +485,7 @@ def fit_spectra(specs: Sequence[Spectrum], settings: FitSettings | None = None, 
     feii_inits = list(feii_inits) if feii_inits is not None else ["reference"] * len(specs)
     masks = list(masks) if masks is not None else [None] * len(specs)
     blr = make_broad_line_component(s.lines)
-    line_init = default_line_init()
+    line_init = default_line_init(config=s.lines)
     ll = LineList.load(s.feii.line_list)
     t_start = time.time()
 

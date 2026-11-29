@@ -158,7 +158,7 @@ cfg.agn.custom_line_components = (blr.to_internal(),)
 | `TEMPLATE=<npz>` | `make_feii_component("template", basis=...)` | ported |
 | `MG_HBSHAPE` | `LineModelConfig.mgii_hbeta_shape` (broad-line component) | ported |
 | `HGHB_PRIOR` | `LineModelConfig.hg_hb_ratio` (H-gamma total = r × H-beta total, r log-normal) | ported |
-| `MGNA_CAP` | `LineModelConfig.mgii_narrow_cap` | ported; narrow Mg II has its own narrow width and shift instead of sharing jaxsedfit's narrow kinematics |
+| `MGNA_CAP` | `LineModelConfig.mgii_narrow_cap` | ported; narrow Mg II has its own shift and a width bounded at 2500 km/s (`mgii_narrow_fwhm_max`) instead of sharing the [O III]-constrained narrow kinematics, which custom components cannot see |
 | `BALMER_FIT` (high-order Balmer series) | `LineModelConfig.high_order_balmer` | ported |
 | broad H-delta, H-gamma, He I 4472, He II 4686, H-beta, He I 5877 with shared two-component kinematics | broad-line component | ported (jaxsedfit's `Hb_br`, `Hg_br`, `Hd_br`, `MgII_br`, `MgII_na` rows are removed) |
 | narrow lines | jaxsedfit's narrow-line table plus [Ne III] 3869, 3968, [O III] 4363, [Fe VII] 5721 | different model (jaxsedfit's [O III] cores + wings, narrow H-gamma and H-delta, pooled narrow kinematics) |

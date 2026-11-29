@@ -17,7 +17,7 @@ import numpy as np  # noqa: E402
 
 FLUX_LABEL = r"$f_\lambda$ ($10^{-17}$ erg s$^{-1}$ cm$^{-2}$ Å$^{-1}$)"
 WAVE_LABEL = "Rest-frame wavelength (Å)"
-SPECIES_COLORS = {"FeII": "#38a169", "TiII": "#805ad5", "CrII": "#b7791f", "FeIII": "#319795"}
+SPECIES_COLORS = {"FeII": "#38a169", "TiII": "#805ad5", "CrII": "#b7791f", "FeIII": "#d53f8c"}
 
 
 def use_style() -> None:

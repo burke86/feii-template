@@ -20,3 +20,5 @@ __pycache__/
 .pytest_cache/
 scratch/
 tempdata.h5
+# package validation: keep the comparison figures and the summary table
+!validation/figures/

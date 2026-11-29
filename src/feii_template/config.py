@@ -136,6 +136,11 @@ class LineModelConfig:
     mgii_narrow_cap : float
         Narrow Mg II flux is smoothly bounded below this fraction of the broad
         Mg II flux (``MGNA_CAP``).
+    mgii_narrow_fwhm_max : float
+        Upper bound (km/s) of the narrow Mg II FWHM (sigmoid between 100 km/s and
+        this value, prior centered on 500 km/s). The prototype tied narrow Mg II to
+        the other narrow lines, which [O III] constrains; a custom component cannot
+        see jaxsedfit's narrow kinematics, so the width is bounded instead.
     hg_hb_ratio : tuple of float
         Broad H-gamma / H-beta flux-ratio prior: (center, width in ln ratio)
         (``HGHB_PRIOR``; 0.35 within about a factor of 1.5).
@@ -152,6 +157,7 @@ class LineModelConfig:
     mgii_scale_sigma: float = 0.25
     mgii_offset_sigma_kms: float = 1000.0
     mgii_narrow_cap: float = 0.3
+    mgii_narrow_fwhm_max: float = 2500.0
     hg_hb_ratio: tuple[float, float] = (0.35, 0.405)
     high_order_balmer: bool = True
     high_order_sigma: float = 0.7

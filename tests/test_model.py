@@ -49,7 +49,8 @@ def test_render_known_line():
     f = np.asarray(M.render(jnp.asarray(w), p, md))
     assert np.trapezoid(f, w) == pytest.approx(100.0, rel=2e-3)
     center = 4500.0 * (1 + v / C_KMS)
-    assert np.sum(w * f) / np.sum(f) == pytest.approx(center, abs=0.05)
+    # The profile is Gaussian in ln(lambda): its flux-weighted mean ln(lambda) sits at the shifted center.
+    assert np.exp(np.sum(np.log(w) * f) / np.sum(f)) == pytest.approx(center, abs=0.1)  # within a third of a 25 km/s grid cell
     above = w[f >= 0.5 * f.max()]
     assert (above.max() - above.min()) / center * C_KMS == pytest.approx(fwhm_target, rel=0.02)
     # The jaxsedfit evaluator returns f_nu in mJy: K lambda^2 F.
