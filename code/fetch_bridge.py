@@ -3,7 +3,7 @@ import sys, pickle, numpy as np
 from astropy.table import Table
 from sparcl.client import SparclClient
 D = "/Users/colinburke/research/feii_template"
-s = Table.read(f"{D}/data/bridge_sample.fits"); c = SparclClient()
+s = Table.read(f"{D}/data/" + (sys.argv[1] if len(sys.argv) > 1 else "bridge_sample.fits")); c = SparclClient()
 tids = [int(x) for x in s["TARGETID"]]
 found = c.find(outfields=["sparcl_id", "targetid", "survey", "redshift"], constraints={"data_release": ["DESI-DR1"], "targetid": tids}, limit=1000)
 recs = found.records; print(len(recs), "SPARCL records for", len(tids), "targets")

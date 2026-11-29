@@ -18,6 +18,7 @@ for o in $OBJS; do
   [ -f data/fitopt_bg92_$o.pkl ] || env LO=2200 python3 -I code/fit_opt.py $o bg92 bg92_$o > data/batch/log_bg92_$o.txt 2>&1
   if [ ! -f data/fitopt_line5_$o.pkl ]; then
     init=full_line_2zone_balmer; [ -f data/fitopt_line3_$o.pkl ] && init=line3_$o
+    nn=$(awk -v o=$o '$1 == o {print $2}' data/batch/init_map.txt 2>/dev/null); [ -n "$nn" ] && [ -f data/fitopt_$nn.pkl ] && init=$nn
     env $COMMON CONT_FROM=bg92_$o INIT_FROM=$init python3 -I code/fit_opt.py $o line line5_$o > data/batch/log_line5_$o.txt 2>&1
   fi
   echo "$(date '+%I:%M %p') $o ($(( $(date +%s) - t0 )) s): $(grep -h 'chi2/n' data/batch/log_bg92_$o.txt | sed 's/|.*//') || $(grep -h -E '^line5_|Balmer-edge|5000-5500' data/batch/log_line5_$o.txt | tr '\n' ' ' | cut -c1-260)" >> data/batch/summary5.txt
