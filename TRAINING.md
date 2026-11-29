@@ -59,7 +59,6 @@ fitting process at a time; `run_training.sh` already does, and keeps JAX to 2 th
 
 ```bash
 feii-train sliceB                      # training + held-out objects of slice B
-feii-train bridge --which new          # the 90 extra bridge objects
 feii-basis --k 3 4 6                   # bases from all training fits so far
 feii-kselect --k 3 4 6 --extra SDSSJ014942=path/to/J014942.pkl:sdss
 ```
@@ -75,7 +74,8 @@ The slices are defined in `src/feii_template/training.py` (`SLICES`):
 | `sliceD` | 1.50-2.20 | 1160-3900 | Ly-alpha, N V, Si IV + O IV], and the slice C lines |
 
 Which objects belong to which slice, and which are held out, is in `training/split.json` (keys `<slice>_train`,
-`<slice>_held_out`, `bridge_new`, and `known_bal` for BAL quasars found after selection). Held-out objects are fitted
+`<slice>_held_out`, and `known_bal` for BAL quasars found after selection; `bridge_extra_unused` lists 90 more
+bridge objects that were selected but are not used, to keep the slices balanced). Held-out objects are fitted
 in step 1 but never enter the basis.
 
 ## 4. Outputs and how to read them
