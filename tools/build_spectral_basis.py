@@ -9,9 +9,10 @@ at a common intrinsic FWHM (default 900 km/s) on a log-wavelength grid over
 normalized by its Fe II flux in 2250-5100 A. NMF then factorizes these spectra
 directly (V ~ W H with weights M = coverage masks), so weak-line floors survive as
 part of the components. The output has the same keys as tools/export_basis.py:
-the K spectra, plus jaxsedfit's composite outside the learned range as one extra
-component, mean_weights (median W; the composite piece matched at the edges), and the
-summed basis at mean_weights normalized like jaxsedfit's composite.
+the K spectra (zero outside the learned range, with a 100 A cosine taper at its edges;
+no template enters), mean_weights (all 1, each component scaled to its median weight),
+and the summed basis normalized to jaxsedfit's Fe II amplitude convention (mean over
+FEII_OPTICAL_BAND_A equal to FEII_OPTICAL_BAND_MEAN).
 """
 import argparse
 import time
@@ -19,7 +20,7 @@ import time
 import numpy as np
 
 from feii_template import nmf
-from jaxsedfit.preload import FEII_OPTICAL_BAND_A, FEII_OPTICAL_BAND_MEAN, _load_vendored_feii_template
+from jaxsedfit.preload import FEII_OPTICAL_BAND_A, FEII_OPTICAL_BAND_MEAN
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
@@ -57,22 +58,14 @@ err, W, H = best
 print(f"spectral NMF K={args.k}: {len(objs)} fits, relative error {err:.3f} ({time.time() - t0:.0f} s)", flush=True)
 
 lr = (float(cov[:, 0].min()), float(cov[:, 1].max()))
-inside_lr = (grid > lr[0]) & (grid < lr[1])
-H = H * inside_lr  # no information outside the learned range
+# No template enters the basis: outside the learned range the basis is zero, reached by a
+# 100 A cosine taper just inside each edge.
+taper = np.clip(np.minimum(grid - lr[0], lr[1] - grid) / 100.0, 0.0, 1.0)
+H = H * (0.5 - 0.5 * np.cos(np.pi * taper))
 scale_h = np.maximum(H.sum(1, keepdims=True), 1e-300)
 H, W = H / scale_h, W * scale_h.T
-mean_w = np.median(W, axis=0)
-mean_learned = mean_w @ H
-cw, cf = _load_vendored_feii_template()
-comp = np.interp(grid, cw, np.clip(cf, 0.0, None), left=0.0, right=0.0)
-ramp = np.zeros_like(grid)
-ramp = np.maximum(ramp, np.where(grid < lr[0] + 100.0, 1.0 - np.clip((grid - lr[0]) / 100.0, 0, 1), 0.0))
-ramp = np.maximum(ramp, np.where(grid > lr[1] - 100.0, np.clip((grid - (lr[1] - 100.0)) / 100.0, 0, 1), 0.0))
-outside = 0.5 - 0.5 * np.cos(np.pi * np.clip(ramp, 0, 1))
-edge = ((grid > lr[0]) & (grid < lr[0] + 150.0)) | ((grid < lr[1]) & (grid > lr[1] - 150.0))
-w_comp = float(np.sum(mean_learned[edge]) / max(np.sum(comp[edge]), 1e-300))
-basis = np.vstack([H, comp * outside])
-mean_weights = np.append(mean_w, w_comp)
+basis = H
+mean_weights = np.median(W, axis=0)
 # Put each component at its typical amplitude, so every mean weight is 1 and jaxsedfit's
 # N(0, 1) prior on the shape logits lets each component vary by about a factor e around an
 # equal share (with very unequal mean weights the prior would pin the small components).
@@ -80,9 +73,9 @@ basis = basis * mean_weights[:, None]
 mean_weights = np.ones_like(mean_weights)
 band = (grid > FEII_OPTICAL_BAND_A[0]) & (grid < FEII_OPTICAL_BAND_A[1])
 basis *= FEII_OPTICAL_BAND_MEAN / np.mean((mean_weights @ basis)[band])
-names = np.array([f"nmf_spectral_{k + 1}" for k in range(args.k)] + ["composite_outside_learned_range"])
+names = np.array([f"nmf_spectral_{k + 1}" for k in range(args.k)])
 prov = (f"feii_template spectral-space masked NMF (K={args.k}, {len(objs)} fits, relative error {err:.3f}); "
-        f"{' + '.join(args.species)} (all called Fe II in jaxsedfit) rendered at FWHM {args.fwhm:.0f} km/s; learned range {lr[0]:.0f}-{lr[1]:.0f} A, jaxsedfit composite outside it; "
+        f"{' + '.join(args.species)} (all called Fe II in jaxsedfit) rendered at FWHM {args.fwhm:.0f} km/s; learned range {lr[0]:.0f}-{lr[1]:.0f} A, zero outside it (no template); "
         f"built {time.strftime('%Y-%m-%d %I:%M %p')}")
 np.savez_compressed(args.out, wave=grid, basis=basis, mean_weights=mean_weights, component_names=names,
                     learned_range=np.array(lr), provenance=np.array(prov), W=W, objs=np.array(objs))

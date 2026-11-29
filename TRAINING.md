@@ -93,8 +93,10 @@ in step 1 but never enter the basis.
 - *Learning fits.* `chi2_n` should be below `pass1_chi2_n` (the line model beats the composite in every bridge and
   slice C fit so far). Fits with `chi2_n` above 3.5 are left out of the basis automatically; look at them, since so far
   they have been BAL quasars or very high S/N strong-iron spectra. Add newly found BAL quasars to `known_bal`.
-- *Basis.* `feii-basis` prints the relative NMF error and the learned rest range. Outside the learned range the basis
-  falls back to the composite.
+- *Basis.* `feii-basis` prints the relative NMF error and the learned rest range. No template enters the basis:
+  outside the learned range the "Fe II" is zero (with a 100 Å taper at the edges), so the learned range should cover
+  every rest wavelength where Fe II matters. The only link to the old composite is the amplitude convention (the summed
+  basis has the composite's mean over 4434-4684 Å, so `feii_norm` keeps its meaning).
 - *K selection.* Choose the smallest K that beats the composite overall and in the Fe II windows on most held-out
   objects. Watch the optical window (4400-5500 Å), which is where the first basis was weakest.
 
@@ -127,8 +129,8 @@ cfg.agn.feii_template = FeIITemplate(name="desi_nmf", wave=B["wave"], basis=B["b
 - **Very broad component.** In some objects the very broad H-beta-shaped component runs to FWHM 30,000 km/s or more
   and acts as a smooth continuum at 3650-4500 Å. Its broad H-delta and He II 4686 fluxes are then meaningless. The
   metals do not take this flux, so the basis is not affected.
-- **Learned-range edges.** The basis joins the composite at the edges of the learned range; with few slices this
-  shows as a step (for example near 5850 Å). More slices push the edges out.
+- **Learned-range edges.** The basis tapers to zero at the edges of the learned range. With slices A-D the range
+  should reach about 1140-9280 Å; with fewer slices some Fe II is missing near the edges.
 - **Slice A host light.** Slice A objects have no host decomposition in the catalog; check the host component in their fits.
 
 ## 7. Round 1 status (2026-11-29)

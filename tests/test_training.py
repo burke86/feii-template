@@ -71,6 +71,24 @@ def test_spectral_basis_recovers_a_low_rank_set(tmp_path):
     info = T.build_spectral_basis(files, 2, tmp_path / "basis.npz", iters=300, restarts=1)
     assert info["relative_error"] < 0.05  # two true components
     d = np.load(tmp_path / "basis.npz")
-    assert d["basis"].shape[0] == 3 and np.all(d["basis"] >= 0) and np.all(d["mean_weights"] == 1.0)
+    assert d["basis"].shape[0] == 2 and np.all(d["basis"] >= 0) and np.all(d["mean_weights"] == 1.0)
     assert d["learned_range"][0] > 2300 and d["learned_range"][1] < 5800
     assert fe.any()
+
+
+def test_spectral_basis_is_zero_outside_the_learned_range(tmp_path):
+    pytest.importorskip("jaxsedfit")
+    keys = LineList.load("pruned").keys
+    rng = np.random.default_rng(1)
+    files = []
+    for i in range(6):
+        path = tmp_path / f"fit_{i}.pkl"
+        pickle.dump(dict(line_keys=keys, line_flux=rng.random(len(keys)), wave_rest=np.linspace(2500.0, 5500.0, 50),
+                         object_id=f"o{i}"), open(path, "wb"))
+        files.append(str(path))
+    T.build_spectral_basis(files, 2, tmp_path / "b.npz", iters=50, restarts=1)
+    d = np.load(tmp_path / "b.npz")
+    lo, hi = d["learned_range"]
+    outside = (d["wave"] < lo) | (d["wave"] > hi)
+    assert np.all(d["basis"][:, outside] == 0.0)
+    assert "composite" not in str(d["provenance"]).split("(no template)")[0].lower()

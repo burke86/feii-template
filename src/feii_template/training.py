@@ -193,14 +193,15 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
     Each fit's line intensities (window rules applied) of ``species`` are rendered at FWHM
     ``fwhm`` on a log-wavelength grid over 1150-9300 Å, masked outside its rest coverage
     (less 3000 km/s per end) and normalized by its Fe II flux in 2250-5100 Å. NMF
-    (V ~ W H, weights = coverage masks) gives K spectra. Outside the learned range one extra
-    component carries jaxsedfit's composite (cosine ramp over 100 Å), matched to the mean
-    learned spectrum at the edges. Every component is scaled to its typical amplitude, so all
-    mean weights are 1, and the summed basis is normalized like jaxsedfit's composite.
+    (V ~ W H, weights = coverage masks) gives K spectra. No template enters: outside the
+    learned range the basis is zero, reached by a 100 Å cosine taper inside each edge. Every
+    component is scaled to its typical amplitude, so all mean weights are 1, and the summed
+    basis follows jaxsedfit's Fe II amplitude convention (mean FEII_OPTICAL_BAND_MEAN over
+    FEII_OPTICAL_BAND_A).
     Writes ``out`` (keys ``wave``, ``basis``, ``mean_weights``, ``component_names``,
     ``learned_range``, ``provenance``) and returns a short summary.
     """
-    from jaxsedfit.preload import FEII_OPTICAL_BAND_A, FEII_OPTICAL_BAND_MEAN, _load_vendored_feii_template
+    from jaxsedfit.preload import FEII_OPTICAL_BAND_A, FEII_OPTICAL_BAND_MEAN
 
     from . import nmf
 
@@ -224,26 +225,19 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
             best = (err, W.copy(), H.copy())
     err, W, H = best
     lr = (float(cov[:, 0].min()), float(cov[:, 1].max()))
-    H = H * ((grid > lr[0]) & (grid < lr[1]))
+    # No template enters the basis: zero outside the learned range, 100 A cosine taper inside each edge.
+    taper = np.clip(np.minimum(grid - lr[0], lr[1] - grid) / 100.0, 0.0, 1.0)
+    H = H * (0.5 - 0.5 * np.cos(np.pi * taper))
     scale_h = np.maximum(H.sum(1, keepdims=True), 1e-300)
     H, W = H / scale_h, W * scale_h.T
-    mean_w = np.median(W, axis=0)
-    mean_learned = mean_w @ H
-    cw, cf = _load_vendored_feii_template()
-    comp = np.interp(grid, cw, np.clip(cf, 0.0, None), left=0.0, right=0.0)
-    ramp = np.maximum(np.where(grid < lr[0] + 100.0, 1.0 - np.clip((grid - lr[0]) / 100.0, 0, 1), 0.0),
-                      np.where(grid > lr[1] - 100.0, np.clip((grid - (lr[1] - 100.0)) / 100.0, 0, 1), 0.0))
-    outside = 0.5 - 0.5 * np.cos(np.pi * np.clip(ramp, 0, 1))
-    edge = ((grid > lr[0]) & (grid < lr[0] + 150.0)) | ((grid < lr[1]) & (grid > lr[1] - 150.0))
-    w_comp = float(np.sum(mean_learned[edge]) / max(np.sum(comp[edge]), 1e-300))
-    basis = np.vstack([H, comp * outside]) * np.append(mean_w, w_comp)[:, None]
+    basis = H * np.median(W, axis=0)[:, None]
     mean_weights = np.ones(basis.shape[0])
     band = (grid > FEII_OPTICAL_BAND_A[0]) & (grid < FEII_OPTICAL_BAND_A[1])
     basis *= FEII_OPTICAL_BAND_MEAN / np.mean(basis.sum(0)[band])
-    names = np.array([f"nmf_spectral_{i + 1}" for i in range(k)] + ["composite_outside_learned_range"])
+    names = np.array([f"nmf_spectral_{i + 1}" for i in range(k)])
     prov = (f"feii_template spectral-space masked NMF (K={k}, {len(objs)} fits, relative error {err:.3f}); "
             f"{' + '.join(species)} (all called Fe II in jaxsedfit) rendered at FWHM {fwhm:.0f} km/s; learned range "
-            f"{lr[0]:.0f}-{lr[1]:.0f} A, jaxsedfit composite outside it; built {time.strftime('%Y-%m-%d %I:%M %p')}")
+            f"{lr[0]:.0f}-{lr[1]:.0f} A, zero outside it (no template); built {time.strftime('%Y-%m-%d %I:%M %p')}")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, wave=grid, basis=basis, mean_weights=mean_weights, component_names=names,
                         learned_range=np.array(lr), provenance=np.array(prov), W=W, objs=np.array(objs))
