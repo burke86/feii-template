@@ -352,3 +352,28 @@ weak terms tied (209 of 347 upper, 137 of 191 lower free).
 - Mg II remains fragile: small configuration changes move it by up to 2x (09d2a2d9 FWHM back to 8,300 km/s;
   ...135718 flux halved with Fe II predicted strong under Mg II). The Fe II term strengths outside Mg II are
   the batch goal; Mg II needs a dedicated, more robust treatment.
+
+## Population sample design (agreed 2026-11-28; DESI only unless SDSS is really needed)
+
+Principles: overlapping redshift slices (≥ about 400 A rest overlap, bridge slice as hub); EV1 and luminosity
+grids within each slice; luminosity overlap between neighboring slices (separate redshift from luminosity /
+Eddington trends); learn on S/N ≥ 20, validate on S/N 5-15.
+
+| Slice | z | rest coverage (DESI 3600-9800 A) | adds | learning sample |
+|---|---|---|---|---|
+| A | 0.05-0.25 | about 2900-9300 A | red Fe II multiplets, H-alpha, O I 8446, Ca II triplet (luminous only: host) | 60-80 |
+| B | 0.25-0.45 | about 2500-7800 A | H-beta + H-alpha, links A to the bridge | about 100 |
+| Bridge | 0.6-0.75 | about 2100-6000 A | UV + optical Fe II in one spectrum (45 now, expand) | 120-150 |
+| C | 0.9-1.3 | about 1600-5100 A | Fe II UV 191, Fe III UV 34, Al III, Si III], C III] | about 100 |
+| D | 1.5-2.2 | about 1150-3900 A | far-UV Fe II 1300-1700 A, C IV, He II 1640 | about 100 |
+
+- Optical slices: R_FeII (4) × H-beta FWHM (4) × luminosity (2) cells, 3-4 objects each. UV slices: Mg II / C IV
+  FWHM, UV Fe II / Mg II, C IV blueshift, Si III]/C III] and Al III/Si III] (16-24 cells, about 4 each).
+- Special subsets (10-20 each): narrowest-line objects, DESI repeat observations (multi-epoch), radio-loud, and an
+  unselected random DESI sample per slice for generalization.
+- Total about 500 learning + about 20% held out + validation subsets (600-700 spectra; about 10-14 h at 4 in
+  parallel).
+- SDSS only if needed: e.g. multi-epoch coverage beyond DESI repeats.
+- Staging: (1) bridge: dimensionality + template-mode test, expand to 120-150; (2) slices B and C: predict their
+  new ranges from the bridge template first (out-of-sample), then fit jointly; (3) slices A and D; (4) random
+  DESI sample in template mode.
