@@ -399,3 +399,28 @@ Eddington trends); learn on S/N ≥ 20, validate on S/N 5-15.
   (4500 and 5200 A blends, 4924/5018 A, 2400-2600 A) and dominates high-R_FeII objects; component 3 dominates
   weak-Fe II objects; component 1 is sparse. Weight fractions vs R_FeII: rank correlations 0.09, 0.60, -0.58.
   Ti II features (3760, 4980 A) are prominent in components: consistent with the minor-species flux problem.
+
+### Test: H-beta-shaped broad Mg II (MG_HBSHAPE) + Ti II / Cr II rendered-flux cap 0.2 (8 objects)
+
+| Object | χ²/N before → after | Mg II flux before → after (BG92) | Mg II scale × Hβ widths | Ti II in Mg II core |
+|---|---|---|---|---|
+| 09d2a2d9 | 1.67 → 1.72 | 1,515 → 1,827 (1,876) | 1.79 | 1.2 → 0.1 |
+| ...753418 | 5.17 → 5.38 (still failed fit) | 2,409 → 2,205 (1,953) | 1.15 | 0 → 0 |
+| ...135718 | 2.08 → 2.04 | 2,438 → 4,334 (5,754) | 0.93 | 25.1 → 0.1 |
+| ...587585 | 1.38 → 1.37 | 1,644 → 1,506 (1,530) | 1.56 | 0.4 → 0.1 |
+| ...262895 | 2.12 → 2.05 | 2,771 → 3,050 (3,272) | 0.91 | 0.2 → 0 |
+| ...500995 | 1.88 → 1.99 | 761 → 985 (818) | 0.80 | 0.9 → 0 |
+| ...782467 | 1.24 → 1.25 | 1,502 → 1,561 (1,590) | 0.95 | 1.2 → 0.1 |
+| ...118183 | 1.60 → 1.60 | 2,085 → 2,012 (2,890) | 1.09 | 1.4 → 0.2 |
+
+- Mg II flux now within about 0.85-1.2 × BG92 for 6 of 8 (median about 0.96); Ti II gone from under Mg II;
+  rendered Ti II pinned at the 0.2 cap in 7 of 8 (Cr II 0.07-0.2). Overall χ² essentially unchanged.
+- The reported Mg II FWHM (half maximum of the broad profile) is unreliable for this two-component shape: the
+  narrow and very broad Hβ components give a narrow core on a broad base, so half-max jumps (e.g. 13,984 km/s
+  for the reference with scale 1.79). Use the second-moment width or the scale factor instead.
+- Width scale ran to 1.79 and 1.56 (prior 1 ± 0.25) in two objects: Mg II broader than Hβ there, or absorbing
+  metal flux in the wings.
+- ...135718 zoom (figures/mghb_zoom_mgii_135718.pdf): metals under Mg II are now Fe II at 2750 and 2850 A, the
+  same places as the data-minus-BG92 excess, but about 1.5-2x stronger; residual +3σ at 2835 A.
+- Ti II sitting at its cap in most objects suggests Ti II is still used to patch residuals; worth a lower cap or
+  checking which Ti II features carry the flux.
