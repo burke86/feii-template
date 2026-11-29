@@ -30,7 +30,8 @@ for k, (tag, title) in enumerate(zip(tags, titles)):
     ax.plot(w, f["bc"], color=PLOT_COLORS["balmer"], lw=1.2, label="Balmer continuum", zorder=5)
     ax.plot(w, f["mg"], color="#97266d", lw=1.4, label="Mg II", zorder=5)
     ax.plot(w, f["other"], color=PLOT_COLORS["agn_lines"], lw=1.0, label="other lines", zorder=4)
-    ax.set_xlim(2150, 5950); ax.set_ylim(-5, 175)
+    ax.set_xlim(2150, 5950)
+    ytop = 1.15 * float(np.nanpercentile(f["y"], 99.5)); ax.set_ylim(-0.04 * ytop, ytop)
     ax.set_title(f"{title}:  Mg II flux {f['mg_flux']:.0f}, FWHM {f['mg_fwhm']:.0f} km/s;  $\\chi^2/N$ = {f['chi2'] / f['n']:.2f}", fontsize=15, loc="left")
     r = (f["y"] - f["model"]) / f["sig"]
     axr.plot(w, r, color="gray", ls="dotted", lw=1.0); axr.axhline(0.0, color="k", ls="--", lw=0.8); axr.set_ylim(-8, 8)
