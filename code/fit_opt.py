@@ -37,7 +37,7 @@ if not s.get("synthetic", False):
     w, y, sig = w[good], y[good], sig[good]
 w, y, sig = jnp.asarray(w), jnp.asarray(y), jnp.asarray(sig)
 
-DV = 10.0
+DV = float(os.environ.get("DV", "10.0"))  # log-wavelength grid spacing (km/s)
 grid_np = np.exp(np.arange(np.log(LO - 250), np.log(HI + 250), DV / C)); NG = len(grid_np); grid = jnp.asarray(grid_np)
 NFFT = 1 << int(np.ceil(np.log2(NG + 2000))); vk = (jnp.fft.fftfreq(NFFT) * NFFT) * DV
 FIXW = float(os.environ["FIXW"]) if "FIXW" in os.environ else None
@@ -83,6 +83,15 @@ if mode == "line":
     parts = [np.load(f"{D}/data/{fn}.npz") for fn in files]; cat = lambda key: np.concatenate([P[key] for P in parts])
     lwave, lgf_np, mult_np, elo_np = cat("wave"), cat("loggf"), cat("mult"), cat("elo")
     k = (lwave > LO - 200) & (lwave < HI + 200); lwave, lgf_np, mult_np, elo_np = lwave[k], lgf_np[k], mult_np[k], elo_np[k]
+    _spec_full = np.array([mm.split(":")[0] for mm in mult_np])
+    FULL_NAMES = {"theta": np.unique(np.where(_spec_full == "FeII", mult_np, "other")), "th_up": np.unique([mm.split("-", 1)[1] for mm in mult_np]),
+                  "th_lo": np.unique([mm.split("-")[0] for mm in mult_np])}
+    FULL_NAMES["th_lo2"] = FULL_NAMES["th_lo"]
+    LINE_KEYS_ALL = np.array([f"{w_:.3f}|{m_}" for w_, m_ in zip(lwave, mult_np)])
+    if os.environ.get("PRUNE_KEEP"):  # keep only lines listed in the keep file (the lines carrying most of the metal flux)
+        _keep = set(np.load(os.environ["PRUNE_KEEP"])["keys"].tolist()); km = np.array([kk_ in _keep for kk_ in LINE_KEYS_ALL])
+        lwave, lgf_np, mult_np, elo_np, LINE_KEYS_ALL = lwave[km], lgf_np[km], mult_np[km], elo_np[km], LINE_KEYS_ALL[km]
+        print(f"  pruned line list: {km.sum()} of {len(km)} lines kept")
     spec_np = np.array([mm.split(":")[0] for mm in mult_np]); snames, sidx_np = np.unique(spec_np, return_inverse=True)
     lo_t = np.array([mm.split("-")[0] for mm in mult_np]); up_t = np.array([mm.split("-", 1)[1] for mm in mult_np])
     lnames, lidx_np = np.unique(lo_t, return_inverse=True); unames, uidx_np = np.unique(up_t, return_inverse=True)
@@ -135,6 +144,11 @@ if mode == "line":
     # term prior widths: N(0, 3) for Fe II and Fe III, N(0, TERM_SIG_MINOR) for Ti II and Cr II
     _minor = {"TiII", "CrII"}; _tsm = float(os.environ.get("TERM_SIG_MINOR", "3.0"))
     sig_up = jnp.asarray([_tsm if u.split(":")[0] in _minor else 3.0 for u in unames]); sig_lo = jnp.asarray([_tsm if u.split(":")[0] in _minor else 3.0 for u in lnames])
+    MGWIN = os.environ.get("MGWIN", "0") == "1"
+    in_mgwin = jnp.asarray((np.abs(lwave - 2798.75) < 2798.75 * 5000.0 / C).astype(float))  # lines within +-5000 km/s of Mg II
+    def species_mean(th, sp):
+        ns = len(snames)
+        return jax.ops.segment_sum(th, sp, ns) / jnp.maximum(jax.ops.segment_sum(jnp.ones_like(th), sp, ns), 1.0)
     def tied(th, mask, sp):
         ns = len(snames)
         mean_free = jax.ops.segment_sum(mask * th, sp, ns) / jnp.maximum(jax.ops.segment_sum(mask, sp, ns), 1.0)
@@ -173,19 +187,31 @@ if mode == "line":
             tau = jnp.exp(p["log_tau0"][sidx] + th_lo_eff[lidx]) * gf_lam
             inten = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(dev) * escape_beta(tau)
         else:
-            dev = th_up_eff[uidx] + th_lo_eff[lidx] + fe_mask * m_mult[midx] * p["theta"][midx]
-            inten = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(dev)
+            up_l, lo_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
+            if MGWIN:  # same rule as the two-zone path: under Mg II, minor species use species-mean terms, Fe II no multiplet deviation
+                pred = in_mgwin * (1.0 - fe_mask)
+                up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
+                lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
+                th_m = th_m * (1 - in_mgwin)
+            inten = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)
         if FIXW_OPT:  # optical lines (> 3500 A): own shift, width fixed from the optical-only fit; UV lines: free width
             main = broaden(deposit(lw, inten * (1 - is_fe3) * (1 - is_opt), p["v_fe"]), jnp.exp(p["log_fwhm_fe"])) \
                 + broaden(deposit(lw, inten * (1 - is_fe3) * is_opt, p["v_fe_opt"]), FIXW_OPT)
         else:
             main = broaden(deposit(lw, inten * (1 - is_fe3), p["v_fe"]), FIXW if FIXW else (300.0 + 4700.0 * jax.nn.sigmoid(p["u_fw1"]) if BOUNDED else fwhm_main(p)))
         if ZONES == 2:  # two kinematic zones; zone-specific lower-term escape factors and amplitude, shared upper terms
-            base_z = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(th_up_eff[uidx] + fe_mask * m_mult[midx] * p["theta"][midx]) * (1 - is_fe3)
             th_lo2_eff = tied(p["th_lo2"], m_lo, lo_sp)
+            up_l, lo_l, lo2_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], th_lo2_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
+            if MGWIN:  # under Mg II: minor species follow their species-mean terms; Fe II keeps its terms but no multiplet deviation
+                pred = in_mgwin * (1.0 - fe_mask)
+                up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
+                lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
+                lo2_l = (1 - pred) * lo2_l + pred * species_mean(th_lo2_eff, lo_sp)[sidx]
+                th_m = th_m * (1 - in_mgwin)
+            base_z = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(up_l + th_m) * (1 - is_fe3)
             fw1, fw2 = zone_widths(p)
-            main = broaden(deposit(lw, base_z * jnp.exp(th_lo_eff[lidx]), p["v_fe"]), fw1) \
-                + broaden(deposit(lw, base_z * jnp.exp(p["log_zamp2"] + th_lo2_eff[lidx]), p["v_fe_z2"]), fw2)
+            main = broaden(deposit(lw, base_z * jnp.exp(lo_l), p["v_fe"]), fw1) \
+                + broaden(deposit(lw, base_z * jnp.exp(p["log_zamp2"] + lo2_l), p["v_fe_z2"]), fw2)
         if TWIDTH:  # width varies smoothly with line optical depth; split each line between the two nearest preset widths
             fw, _ = line_widths(p)
             x = (jnp.log(fw) - LWG[0]) / (LWG[1] - LWG[0]); i0 = jnp.clip(jnp.floor(x).astype(int), 0, len(WGRID) - 2); fr = jnp.clip(x - i0, 0.0, 1.0)
@@ -276,6 +302,16 @@ if CONT_FROM:
     CONT_FIXED = {k_: jnp.asarray(_cf[k_]) for k_ in CONT_KEYS}
     print("continuum fixed from", CONT_FROM, {k_: float(v) for k_, v in CONT_FIXED.items()})
 p0["log_ho"] = jnp.asarray(0.0); p0["log_fn_extra"] = jnp.full(3, jnp.log(10.0))
+MGHB_PRIOR = os.environ.get("MGHB_PRIOR", "0") == "1"
+def _moment_fwhm(f, mu, sd):
+    f = f / jnp.sum(f); m = jnp.sum(f * mu)
+    return 2.3548 * jnp.sqrt(jnp.sum(f * (sd ** 2 + mu ** 2)) - m ** 2)
+def mg_fwhm_eff(p):  # km/s
+    sig_ln = SIG_MIN + (SIG_MAX - SIG_MIN) * jax.nn.sigmoid(p["mg_u_sig"]); sh = SHIFT_MAX * jnp.tanh(p["mg_u_shift"])
+    return _moment_fwhm(jnp.exp(p["mg_log_f"]), sh * C, sig_ln * C)
+def hb_fwhm_eff(p):
+    ib_ = list(BROAD).index("Hb")
+    return _moment_fwhm(jnp.exp(p["log_fb"][ib_]), p["v_b"], jnp.exp(p["log_fwhm_b"]) / 2.3548)
 SLOPE_PRIOR = os.environ.get("SLOPE_PRIOR", "0") == "1"
 MASKLINES = os.environ.get("MASKLINES", "0") == "1"
 WT = jnp.asarray((~in_window(np.asarray(w))).astype(float)) if MASKLINES else 1.0  # strong emission-line regions get zero weight
@@ -283,7 +319,8 @@ def loss(p):
     if CONT_FROM: p = {**p, **CONT_FIXED}
     r = 0.5 * jnp.sum(WT * ((y - model(p)) / sig) ** 2) + metal_prior(p)
     if SLOPE_PRIOR: r += 0.5 * ((p["alpha"] + 1.5) / 0.5) ** 2
-    if BALMER_FIT: r += 0.5 * (p["log_ho"] / 0.7) ** 2  # typical quasar power-law slope (f_lambda)
+    if BALMER_FIT: r += 0.5 * (p["log_ho"] / 0.7) ** 2
+    if MGHB_PRIOR: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2  # typical quasar power-law slope (f_lambda)
     r += 0.5 * ((p["log_fwhm_n"] - jnp.log(500.0)) / 0.7) ** 2 + 0.5 * (p["v_n"] / 300) ** 2
     r += 0.5 * (p["v_b"][0] / 1000) ** 2 + 0.5 * (p["v_b"][1] / 2000) ** 2
     r += 0.5 * ((p["log_fwhm_b"][0] - jnp.log(2000.0)) / 1.0) ** 2 + 0.5 * ((p["log_fwhm_b"][1] - jnp.log(6000.0)) / 0.7) ** 2
@@ -312,14 +349,23 @@ def optimize(p_all, free_keys=None, n_adam=3000, n_lbfgs=2000, lr=0.03):
     print(f"  optimize ({len(free_keys)} parameter groups): final loss {float(l):.1f}, gradient norm {gn:.3g}", flush=True)
     return {**fixed, **q}
 
+def _remap_terms(src):
+    if mode != "line": return src
+    cur = {"theta": mnames, "th_up": unames, "th_lo": lnames, "th_lo2": lnames}
+    out_ = dict(src)
+    for key_, names_ in cur.items():
+        if key_ in src and np.shape(src[key_])[0] == len(FULL_NAMES[key_]) and len(FULL_NAMES[key_]) != len(names_):
+            pos = {n_: i_ for i_, n_ in enumerate(FULL_NAMES[key_])}
+            out_[key_] = np.asarray([src[key_][pos[n_]] if n_ in pos else 0.0 for n_ in names_])
+    return out_
 INIT_FROM = os.environ.get("INIT_FROM")
 if EVAL_ONLY:
-    _ep = pickle.load(open(f"{D}/data/fitopt_{EVAL_ONLY}.pkl", "rb"))["params"]
+    _ep = _remap_terms(pickle.load(open(f"{D}/data/fitopt_{EVAL_ONLY}.pkl", "rb"))["params"])
     for k_, v in _ep.items():
         if k_ in p0 and np.shape(p0[k_]) == np.shape(v): p0[k_] = jnp.asarray(v)
     INIT_FROM = None
 if INIT_FROM:
-    _ip = pickle.load(open(f"{D}/data/fitopt_{INIT_FROM}.pkl", "rb"))["params"]
+    _ip = _remap_terms(pickle.load(open(f"{D}/data/fitopt_{INIT_FROM}.pkl", "rb"))["params"])
     for k_, v in _ip.items():
         if k_ in p0 and np.shape(p0[k_]) == np.shape(v): p0[k_] = jnp.asarray(v)
     if BOUNDED and os.environ.get("SRC_BOUNDED", "0") != "1":
@@ -335,6 +381,15 @@ if INIT_FROM:
     print(f"warm start from {INIT_FROM}: initial loss {float(loss(p0)):.1f}, initial chi2 {float(jnp.sum(((y - model(_pc)) / sig) ** 2)):.0f}")
     _ref = pickle.load(open(f"{D}/data/fitopt_{INIT_FROM}.pkl", "rb"))
     print(f"  (reference fit {INIT_FROM}: chi2 {_ref['chi2']:.0f})")
+if mode == "line" and os.environ.get("FAST_PARAMS") == "1" and INIT_FROM:
+    _fl = np.asarray(inten_dbg(p0)); _thr = float(os.environ.get("FAST_THR", "1e-3"))
+    _fe = is_fe & (_fl > 0)
+    _msh = np.bincount(midx_np, _fl * is_fe, minlength=len(mnames)) / max(_fl[_fe].sum(), 1e-300)
+    _sp_tot = np.bincount(sidx_np, _fl, minlength=len(snames))
+    _ush = np.bincount(uidx_np, _fl, minlength=len(unames)) / np.maximum(_sp_tot[np.asarray(up_sp)], 1e-300)
+    _lsh = np.bincount(lidx_np, _fl, minlength=len(lnames)) / np.maximum(_sp_tot[np.asarray(lo_sp)], 1e-300)
+    m_mult = jnp.asarray(np.asarray(m_mult) * (_msh > _thr)); m_up = jnp.asarray(np.asarray(m_up) * (_ush > 0.1 * _thr)); m_lo = jnp.asarray(np.asarray(m_lo) * (_lsh > 0.1 * _thr))
+    print(f"  fewer parameters: free multiplet deviations {int(np.asarray(m_mult).sum())}/{len(mnames) - 1}, free upper terms {int(np.asarray(m_up).sum())}/{len(unames)}, free lower terms {int(np.asarray(m_lo).sum())}/{len(lnames)}")
 if os.environ.get("STAGE_A_KEYS") and INIT_FROM:
     p = optimize(p0, os.environ["STAGE_A_KEYS"].split(","), n_adam=1500, n_lbfgs=1500, lr=0.02)
     p = optimize(p, None, n_adam=1500, n_lbfgs=2500, lr=0.005)
@@ -356,6 +411,7 @@ _k = (np.asarray(w) > 5000) & (np.asarray(w) < 5500) & (wt_np > 0)
 print("  chi2/n in 5000-5500 A (unmasked pixels): %.2f" % np.mean(np.asarray((y - mod) / sig)[_k] ** 2))
 _kb = (np.asarray(w) > 3550) & (np.asarray(w) < 3950)
 if _kb.any(): print("  chi2/n in the Balmer-edge window 3550-3950 A: %.2f; high-order Balmer factor %.2f" % (np.mean(np.asarray((y - mod) / sig)[_kb] ** 2), float(np.exp(p.get("log_ho", 0.0)))))
+print(f"  broad Mg II / H-beta second-moment FWHM: {float(mg_fwhm_eff(p)):.0f} / {float(hb_fwhm_eff(p)):.0f} km/s")
 if mode == "line": print("  species amplitudes / Fe II:", {s_: round(float(sp_amp(p)[i_] / sp_amp(p)[IFE]), 3) for i_, s_ in enumerate(snames)})
 # Mg II diagnostics on a fine grid: total flux and broad FWHM
 wf = jnp.linspace(2650.0, 2950.0, 6001) if LO < 2700 else jnp.linspace(4700.0, 5000.0, 6001); mgb = np.asarray(mgii_broad(p, wf)); wf = np.asarray(wf)
@@ -398,4 +454,7 @@ out = dict(w=w_np, y=y_np, sig=np.asarray(sig), model=np.asarray(mod), pl=np.asa
            lines=np.asarray(mg + other), fe=np.asarray(fe), params={kk_: np.asarray(v) for kk_, v in p.items()}, chi2=chi2, n=n, z=s["z"],
            mg_flux=mg_flux, mg_fwhm=mg_fwhm, fe_under_mg=fe_mg)
 out.update(species_parts)
+if mode == "line":
+    out["mnames"], out["unames"], out["lnames"] = mnames, unames, lnames
+    out["line_keys"] = LINE_KEYS_ALL; out["line_flux"] = np.asarray(inten_dbg(p))
 pickle.dump(out, open(f"{D}/data/fitopt_{tag}.pkl", "wb"))

@@ -323,3 +323,32 @@ strengths across objects is the test. Fix first: cap narrow Mg II at about 30% o
 - Batch stopped after the reference (the BG92 continuum fits are kept and reused).
 - Next: rerun with the configuration of the earlier best fit (two zones, Balmer edge fitted, Ti II / Cr II cap 0.2,
   no extra term-prior tightening), warm-started from that fit for every object, plus the narrow Mg II cap.
+
+### Mg II fix (opt-in MGWIN + MGHB_PRIOR) and the fast configuration (DV, PRUNE_KEEP, FAST_PARAMS)
+
+Mg II fix: within ±5,000 km/s of Mg II, minor-species lines use species-mean terms and Fe II lines have no
+multiplet deviation; soft prior log(FWHM_MgII / FWHM_Hβ) ~ N(0, 0.3) on second-moment widths.
+
+| Object | χ²/N batch → Mg II fix | Mg II flux batch → fix (BG92) | metals under Mg II batch → fix (BG92) |
+|---|---|---|---|
+| 09d2a2d9 | 1.556 → 1.562 | 529 → 906 (1,876) | 992 → 535 (174) |
+| ...753418 | 1.674 → 1.705 | 585 → 2,060 (1,953) | 1,098 → 86 (122) |
+| ...135718 | 1.937 → 1.961 | 3,833 → 4,024 (5,754) | 1,325 → 1,299 (243) |
+| ...587585 | 1.332 → 1.339 | 1,440 → 1,406 (1,530) | 433 → 480 (171) |
+
+Fast configuration: one zone, 25 km/s grid, pruned list (union of lines carrying 99.9% of each species' flux in 7
+fits: 9,819 of 24,063), free multiplet deviations only where they carry > 0.1% of the Fe II flux (124 of 1,271),
+weak terms tied (209 of 347 upper, 137 of 191 lower free).
+
+| Object | time | χ²/N Mg II fix → fast | 5000-5500 A | Mg II flux / FWHM fix → fast |
+|---|---|---|---|---|
+| 09d2a2d9 | 127 s | 1.562 → 1.628 | 1.68 → 1.78 | 906 / 3,412 → 1,235 / 8,339 |
+| ...753418 | 116 s | 1.705 → 1.773 | 1.66 → 1.66 | 2,060 / 6,197 → 1,870 / 6,074 |
+| ...135718 | 120 s | 1.961 → 1.944 | 1.60 → 1.64 | 4,024 / 2,855 → 2,020 / 2,823 |
+| ...587585 | 121 s | 1.339 → 1.336 | 1.36 → 1.33 | 1,406 / 3,696 → 1,541 / 4,151 |
+
+- About 2x faster (about 2 min per line fit including compilation, vs about 3.5-5 min), peak memory about 1.8 GB.
+- Fit quality within about 4% (two objects slightly worse, two equal or better).
+- Mg II remains fragile: small configuration changes move it by up to 2x (09d2a2d9 FWHM back to 8,300 km/s;
+  ...135718 flux halved with Fe II predicted strong under Mg II). The Fe II term strengths outside Mg II are
+  the batch goal; Mg II needs a dedicated, more robust treatment.
