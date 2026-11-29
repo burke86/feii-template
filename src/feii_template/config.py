@@ -85,6 +85,14 @@ class FeIIModelConfig:
     width_min, width_max : float
         Bounds (km/s) of the main metal-line FWHM, mapped by a sigmoid
         (``BOUNDED``).
+    width_tie_ratio : float or None
+        If set, a Gaussian penalty in ln FWHM ties the main metal FWHM to this
+        ratio times the half-maximum FWHM of the fitted broad H-beta profile
+        (literature ratio about 0.7-0.75). The H-beta FWHM is held fixed inside
+        the penalty, so the tie moves the metals and never H-beta. None (default)
+        leaves the width free between the bounds.
+    width_tie_sigma : float
+        Width of that penalty in ln FWHM.
     fe3_width_min, fe3_width_max, fe3_width_center, fe3_width_sigma : float
         Bounds, prior center (km/s) and prior width (in ln FWHM) of the Fe III FWHM.
     velocity_sigma_kms, fe3_velocity_sigma_kms : float
@@ -112,6 +120,8 @@ class FeIIModelConfig:
     anchor_sigma: float = 3.0
     width_min: float = 300.0
     width_max: float = 5000.0
+    width_tie_ratio: float | None = None
+    width_tie_sigma: float = 0.25
     fe3_width_min: float = 300.0
     fe3_width_max: float = 4000.0
     fe3_width_center: float = 1200.0

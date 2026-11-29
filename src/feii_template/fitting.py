@@ -185,18 +185,21 @@ class Optimizer:
     cached per (model, free set) so a batch reuses them.
     """
 
-    def __init__(self, model, transforms: Mapping[str, Any]):
+    def __init__(self, model, transforms: Mapping[str, Any], penalty: Callable | None = None):
         self.model = model
         self.transforms = dict(transforms)
+        self.penalty = penalty  # optional extra -log prior term on the constrained site values
         self._cache: dict[Any, Any] = {}
 
     def _loss_fn(self, free: tuple[str, ...]):
         tf = self.transforms
+        penalty = self.penalty
 
         def loss(u_free, fixed, args):
             params = dict(fixed)
             params.update({k: tf[k](u_free[k]) for k in free})
-            return -log_density(self.model, args, {}, params)[0]
+            value = -log_density(self.model, args, {}, params)[0]
+            return value + penalty(params) if penalty is not None else value
 
         return loss
 
@@ -274,6 +277,46 @@ class Optimizer:
             print(f"  {label}: {len(free)} free sites, loss {float(val):.1f}, gradient norm {float(gn):.3g}, "
                   f"{log['seconds']:.0f} s", flush=True)
         return out, log
+
+
+# ---- metal width tied to broad H-beta -------------------------------------------------------------
+
+_HB_GRID_KMS = np.linspace(-25000.0, 25000.0, 5001)
+
+
+def hbeta_fwhm_kms(blr_params: Mapping[str, Any], blr_metadata: Mapping[str, Any]):
+    """Half-maximum FWHM (km/s) of the broad-line component's two-Gaussian H-beta profile.
+
+    Evaluated on a 10 km/s velocity grid (accurate to about 10 km/s for one peak).
+    """
+    v = jnp.asarray(blr_metadata["v_sigma"]) * jnp.asarray(blr_params["v_b_std"])
+    sd = jnp.exp(jnp.asarray(blr_params["log_fwhm_b"])) / 2.3548
+    flux = jnp.exp(jnp.asarray(blr_params["log_f_hb"]))
+    grid = jnp.asarray(_HB_GRID_KMS)
+    prof = jnp.sum(flux[:, None] / sd[:, None] * jnp.exp(-0.5 * ((grid[None, :] - v[:, None]) / sd[:, None]) ** 2), axis=0)
+    return jnp.sum(prof >= 0.5 * jnp.max(prof)) * (grid[1] - grid[0])
+
+
+def metal_width_tie(feii, blr, cfg) -> Callable | None:
+    """Penalty tying the main metal FWHM to ``cfg.width_tie_ratio`` x the broad H-beta FWHM (or None).
+
+    The H-beta FWHM enters through ``stop_gradient``: the tie moves the metal width
+    and never pulls the H-beta profile toward the metals.
+    """
+    if cfg.width_tie_ratio is None:
+        return None
+    u_site = custom_site(feii, "u_fwhm")
+    blr_sites = {p: custom_site(blr, p) for p in ("v_b_std", "log_fwhm_b", "log_f_hb")}
+    md_blr = blr.metadata
+    wmin, wmax = float(cfg.width_min), float(cfg.width_max)
+    ratio, sigma = float(cfg.width_tie_ratio), float(cfg.width_tie_sigma)
+
+    def penalty(params):
+        target = jax.lax.stop_gradient(ratio * hbeta_fwhm_kms({p: params[s] for p, s in blr_sites.items()}, md_blr))
+        width = wmin + (wmax - wmin) * jax.nn.sigmoid(params[u_site])
+        return 0.5 * ((jnp.log(width) - jnp.log(jnp.clip(target, wmin, wmax))) / sigma) ** 2
+
+    return penalty
 
 
 # ---- helpers on site names -----------------------------------------------------------------------
@@ -576,7 +619,7 @@ def fit_spectra(specs: Sequence[Spectrum], settings: FitSettings | None = None, 
             values = _zero_jitter(values, sites)
         opt = cache2.get("opt")
         if opt is None:
-            opt = cache2["opt"] = Optimizer(full, tf)
+            opt = cache2["opt"] = Optimizer(full, tf, penalty=metal_width_tie(feii, blr, s.feii))
         fixed = set(_continuum_sites(sites)) if s.two_pass else set()
         free_all = [k for k in sites if k not in fixed and (s.fit_jitter or "jitter" not in k)]
         term_sites = {custom_site(feii, p) for p in ("theta", "th_up", "th_lo") if p in feii.parameter_priors}
@@ -594,6 +637,13 @@ def fit_spectra(specs: Sequence[Spectrum], settings: FitSettings | None = None, 
                         parts=parts, values={k: np.asarray(v) for k, v in values.items()}, feii_params=fp,
                         line_params=component_params(values, blr), chi2=chi2, n=n, logs=logs, pass1=p1_results[i],
                         line_flux=lf, line_keys=ll.keys)
+        bp = component_params(values, blr)
+        res.logs["width"] = {
+            "metal_fwhm_kms": float(s.feii.width_min + (s.feii.width_max - s.feii.width_min)
+                                    / (1.0 + np.exp(-float(np.ravel(fp["u_fwhm"])[0])))),
+            "hbeta_fwhm_kms": float(hbeta_fwhm_kms(bp, blr.metadata)),
+            "tie_ratio": s.feii.width_tie_ratio,
+        }
         res.logs["anchor"] = {"log_amp_start": float(local.get("log_amp", np.nan)) if s.mode != "template" else np.nan,
                               "log_amp_prior_center": float(feii.parameter_priors["log_amp"].loc) if "log_amp" in feii.parameter_priors else np.nan}
         if verbose:

@@ -130,3 +130,106 @@ def run(files, out_dir: str | Path, fwhm: float = 1500.0, k_max: int = 6, folds:
     with open(out_dir / "nmf_summary.pkl", "wb") as fh:
         pickle.dump(dict(objs=objs, res=res, keys=ks), fh)
     return res
+
+
+# ---- masked NMF across redshift slices -----------------------------------------------------------
+
+def load_intensities_masked(files, norm_band=(2250.0, 5100.0), species=("FeII", "FeIII"), edge_kms: float = 3000.0):
+    """Line intensities of fits with different rest coverage, on the union of their line keys.
+
+    Each row is one fit's per-line intensities (window rules applied), restricted to
+    ``species`` and to lines inside the fit's rest coverage shrunk by ``edge_kms`` at
+    each end (lines outside are unconstrained by that spectrum). Rows are normalized by
+    their Fe II flux inside ``norm_band``, which every redshift slice observes. Returns
+    (X, keys, wave, spec, coverage, objs) with ``coverage`` the (lo, hi) per row.
+    """
+    data = [pickle.load(open(f, "rb")) for f in files]
+    all_keys = sorted({str(k) for d in data for k in np.asarray(d["line_keys"]).astype(str)
+                       if str(k).split("|")[1].split(":")[0] in species},
+                      key=lambda k: float(k.split("|")[0]))
+    pos = {k: i for i, k in enumerate(all_keys)}
+    wave = np.array([float(k.split("|")[0]) for k in all_keys])
+    spec = np.array([k.split("|")[1].split(":")[0] for k in all_keys])
+    rows, cov, objs = [], [], []
+    for f, d in zip(files, data):
+        w = np.asarray(d.get("wave_rest", d.get("w")), float)
+        lo, hi = float(w.min()) * (1 + edge_kms / C_KMS), float(w.max()) * (1 - edge_kms / C_KMS)
+        x = np.zeros(len(all_keys))
+        for k, fl in zip(np.asarray(d["line_keys"]).astype(str), np.asarray(d["line_flux"], float)):
+            if k in pos:
+                x[pos[k]] = fl
+        x *= (wave > lo) & (wave < hi)
+        band = (wave > norm_band[0]) & (wave < norm_band[1]) & (spec == "FeII")
+        rows.append(x / max(x[band].sum(), 1e-300))
+        cov.append((lo, hi))
+        objs.append(str(d.get("object_id", Path(f).stem)))
+    return np.array(rows), np.array(all_keys), wave, spec, np.array(cov), objs
+
+
+def nmf_masked(X, R, grid, coverage, K: int, iters: int = 1500, restarts: int = 3, rng=None, H0=None):
+    """NMF X ~ W H minimizing sum_i || m_i * (x_i - w_i H) R ||^2, with m_i the pixels inside row i's coverage.
+
+    Multiplicative updates in pixel space (Y = X R, B = H R). Returns
+    (relative error, W, H). With ``H0`` the basis is fixed and only W is fitted.
+    """
+    rng = rng or np.random.default_rng(2)
+    Y = np.asarray((R.T @ X.T).T)  # N x P
+    M = np.array([(grid > lo) & (grid < hi) for lo, hi in coverage], dtype=float)
+    MY = M * Y
+    RT = R.T.tocsr()
+    best = None
+    for _ in range(1 if H0 is not None else restarts):
+        W = rng.random((X.shape[0], K)) + 0.1
+        H = np.array(H0, float) if H0 is not None else rng.random((K, X.shape[1])) * X.mean(0) + 1e-12
+        for _ in range(iters):
+            B = np.asarray((R.T @ H.T).T)  # K x P
+            WB = W @ B
+            W *= (MY @ B.T) / ((M * WB) @ B.T + 1e-30)
+            if H0 is None:
+                WB = W @ B
+                num = np.asarray((RT.T @ (W.T @ MY).T).T)
+                den = np.asarray((RT.T @ (W.T @ (M * WB)).T).T)
+                H *= num / (den + 1e-30)
+        B = np.asarray((R.T @ H.T).T)
+        err = np.linalg.norm(M * (Y - W @ B)) / np.linalg.norm(MY)
+        if best is None or err < best[0]:
+            best = (err, W, H)
+    return best
+
+
+def run_masked(files, out_dir: str | Path, fwhm: float = 1500.0, k_values=(1, 2, 3, 4, 5, 6), folds: int = 5,
+               seed: int = 2, lo: float = 1150.0, hi: float = 9300.0) -> dict:
+    """Masked NMF for several K with cross-validation; save line-space bases; return errors."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(seed)
+    X, keys, wave, spec, cov, objs = load_intensities_masked(files)
+    keep = X.max(0) > 1e-6 * X.max()
+    X, kw, ks, kspec = X[:, keep], wave[keep], keys[keep], spec[keep]
+    N = X.shape[0]
+    R, grid = render_operator(kw, fwhm, lo=lo, hi=hi)
+    print(f"{N} objects, {X.shape[1]} lines carrying flux, coverage {cov[:, 0].min():.0f}-{cov[:, 1].max():.0f} A; "
+          f"render FWHM {fwhm:.0f} km/s", flush=True)
+    split = np.array_split(rng.permutation(N), min(folds, N))
+    res = {}
+    for K in k_values:
+        err, W, H = nmf_masked(X, R, grid, cov, K, rng=rng)
+        cv = []
+        for te in split:
+            tr = np.setdiff1d(np.arange(N), te)
+            if len(tr) < K:
+                continue
+            _, _, Ht = nmf_masked(X[tr], R, grid, cov[tr], K, iters=800, restarts=2, rng=rng)
+            e_te, _, _ = nmf_masked(X[te], R, grid, cov[te], K, iters=1500, H0=Ht)
+            cv.append(e_te)
+        norm = np.maximum(H[:, kspec == "FeII"].sum(1, keepdims=True), 1e-300)
+        Hn = H / norm
+        Wn = W * norm.T
+        np.savez(out_dir / f"nmf_basis_K{K}.npz", line_keys=ks, H=Hn, fwhm_render=fwhm, objs=np.array(objs),
+                 W=Wn, coverage=cov)
+        res[K] = {"error": float(err), "cv_median": float(np.median(cv)) if cv else float("nan")}
+        print(f"K={K}: masked relative error in sample {err:.3f}, {len(split)}-fold CV (per fold) median "
+              f"{res[K]['cv_median']:.3f}", flush=True)
+    with open(out_dir / "nmf_summary.pkl", "wb") as fh:
+        pickle.dump(dict(objs=objs, res=res, keys=ks, coverage=cov), fh)
+    return res

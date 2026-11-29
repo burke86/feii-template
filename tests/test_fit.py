@@ -120,6 +120,36 @@ def test_jaxsedfit_balmer_series_is_switched_off():
     assert np.max(np.abs(series)) < 1.0e-9 * max(np.max(np.abs(balmer)), 1.0e-30)
 
 
+def test_metal_width_tie_moves_the_metals_only():
+    """The width tie is zero at ratio x FWHM(H-beta) and has no gradient in the H-beta parameters."""
+    import dataclasses
+
+    import jax
+
+    from feii_template.config import FeIIModelConfig
+    from feii_template.fitting import custom_site, hbeta_fwhm_kms, metal_width_tie
+
+    blr = make_broad_line_component(LineModelConfig())
+    feii = make_feii_component("learn", linelist=LineList.load("pruned"))
+    # One Gaussian of 3000 km/s carries the profile; the second is negligible.
+    hb = {"v_b_std": jnp.zeros(2), "log_fwhm_b": jnp.log(jnp.array([3000.0, 9000.0])),
+          "log_f_hb": jnp.log(jnp.array([1.0, 1.0e-8]))}
+    assert abs(float(hbeta_fwhm_kms(hb, blr.metadata)) - 3000.0) < 20.0
+    cfg = dataclasses.replace(FeIIModelConfig(), width_tie_ratio=0.75)
+    penalty = metal_width_tie(feii, blr, cfg)
+    assert metal_width_tie(feii, blr, FeIIModelConfig()) is None
+    target = 0.75 * float(hbeta_fwhm_kms(hb, blr.metadata))
+    x = (target - cfg.width_min) / (cfg.width_max - cfg.width_min)
+    params = {custom_site(blr, k): v for k, v in hb.items()}
+    params[custom_site(feii, "u_fwhm")] = jnp.asarray(np.log(x / (1 - x)))
+    assert float(penalty(params)) < 1.0e-6
+    params[custom_site(feii, "u_fwhm")] = jnp.asarray(3.0)  # about 4,800 km/s
+    grads = jax.grad(penalty)(params)
+    assert float(grads[custom_site(feii, "u_fwhm")]) > 0.0
+    for k in hb:
+        assert np.all(np.asarray(grads[custom_site(blr, k)]) == 0.0)
+
+
 def test_tiny_end_to_end_fit():
     """A short single-pass jaxsedfit fit of a synthetic spectrum reaches a good chi2 and recovers the metals."""
     from feii_template.fitting import fit_spectrum
