@@ -190,6 +190,15 @@ if mode == "line":
     def inten_dbg(p):
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         return sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(th_up_eff[uidx] + th_lo_eff[lidx] + fe_mask * m_mult[midx] * p["theta"][midx])
+    def inten_render(p):  # per-line intensities exactly as rendered by the one-zone model (window rules applied)
+        th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
+        up_l, lo_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
+        if MGWIN:
+            pred = in_mgwin * (1.0 - fe_mask) + FE_MGWIN * in_mg_only * fe_mask
+            up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
+            lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
+            th_m = th_m * (1 - in_mgwin)
+        return sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)
     def metals_grid(p):
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         if ESCAPE:
@@ -482,5 +491,6 @@ out = dict(w=w_np, y=y_np, sig=np.asarray(sig), model=np.asarray(mod), pl=np.asa
 out.update(species_parts)
 if mode == "line":
     out["mnames"], out["unames"], out["lnames"] = mnames, unames, lnames
-    out["line_keys"] = LINE_KEYS_ALL; out["line_flux"] = np.asarray(inten_dbg(p))
+    out["line_keys"] = LINE_KEYS_ALL; out["line_flux_free"] = np.asarray(inten_dbg(p))
+    out["line_flux"] = np.asarray(inten_render(p)) if ZONES == 1 else out["line_flux_free"]
 pickle.dump(out, open(f"{D}/data/fitopt_{tag}.pkl", "wb"))

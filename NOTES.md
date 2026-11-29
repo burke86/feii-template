@@ -377,3 +377,25 @@ Eddington trends); learn on S/N ≥ 20, validate on S/N 5-15.
 - Staging: (1) bridge: dimensionality + template-mode test, expand to 120-150; (2) slices B and C: predict their
   new ranges from the bridge template first (out-of-sample), then fit jointly; (3) slices A and D; (4) random
   DESI sample in template mode.
+
+### First NMF exploration (24 objects so far, `code/nmf_explore.py`)
+
+- Inputs must be model-consistent: the per-line intensities first saved used free term strengths everywhere,
+  including inside the strong-line windows where the model renders species-mean strengths; there the free
+  values are unconstrained and some are absurdly large. Also lines outside the fitted range (2000-2250,
+  5850-6100 A) are unconstrained. Fixed: new `line_flux` output (`inten_render`, window rules applied) and
+  re-evaluation of finished fits (`code/eval_lineflux.sh`, fitopt_lf4_*); vectors restricted to 2250-5850 A.
+- Re-evaluation reproduces the fits to median 2.6% in χ² (max 77%: the evaluation does not reapply the
+  FAST_PARAMS tying; to fix by saving the masks).
+- Minor species still large in rendered flux: Ti II + Cr II median 0.64 × Fe II (max 1.09). The 0.2 cap acts on
+  the species amplitude, not on the rendered flux, which term boosts can multiply. Needs a cap on rendered flux.
+- Log-space PCA: first component 20%, cumulative 30% (2), 39% (3), 47% (4): no sharp low-dimensional structure
+  at the individual-line level.
+- NMF relative reconstruction error (line space): K = 1: 0.69 (LOO 0.69); 2: 0.61 (0.64); 3: 0.55 (0.63);
+  4: 0.51 (0.61); 5: 0.48 (0.61). Line-by-line intensities are dominated by blend degeneracy (strengths trade
+  between overlapping lines), so line-space error overstates the spectral error; the decisive test is
+  template-mode refits in spectral space, or NMF on rendered (broadened) spectra.
+- K = 3 components (figures/nmf_components_K3.pdf): component 2 is classic strong optical + UV Fe II
+  (4500 and 5200 A blends, 4924/5018 A, 2400-2600 A) and dominates high-R_FeII objects; component 3 dominates
+  weak-Fe II objects; component 1 is sparse. Weight fractions vs R_FeII: rank correlations 0.09, 0.60, -0.58.
+  Ti II features (3760, 4980 A) are prominent in components: consistent with the minor-species flux problem.
