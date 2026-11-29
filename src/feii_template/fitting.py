@@ -45,6 +45,14 @@ from .lines import default_line_init, line_table, make_broad_line_component
 from .spectra import Spectrum
 
 SITE_PREFIX = "spectral_"
+# jaxsedfit (from burke86/jaxsedfit#183) adds its own high-order Balmer series to the Balmer
+# component. It reads broad Balmer lines from its own line table only, so with this package's
+# broad-line component it would start at broad H-delta (counting it twice) and repeat the
+# series n >= 7 that the broad-line component already renders, tied to its H-beta. The
+# package therefore conditions jaxsedfit's series scale to a negligible value: the site is
+# observed (not a free parameter) and adds only a constant to the log density.
+JAXSEDFIT_SERIES_SCALE_SITE = f"{SITE_PREFIX}balmer_series_scale"
+JAXSEDFIT_SERIES_SCALE_OFF = 1.0e-12
 _CONTINUUM_MODEL_KWARGS = dict(include_sed_agn_features=True, include_spectral_features=True,
                                include_spectral_lines=False, include_spectral_bal=False)
 
@@ -96,7 +104,9 @@ class Problem:
     redshift: Any
 
     def model(self, continuum_only: bool = False) -> Callable:
-        return self.bctx.model(**_CONTINUUM_MODEL_KWARGS) if continuum_only else self.bctx.model()
+        base = self.bctx.model(**_CONTINUUM_MODEL_KWARGS) if continuum_only else self.bctx.model()
+        # A no-op on jaxsedfit versions without the series (the site does not exist there).
+        return handlers.condition(base, data={JAXSEDFIT_SERIES_SCALE_SITE: JAXSEDFIT_SERIES_SCALE_OFF})
 
     def args(self, i: int = 0):
         return ([a[i] for a in self.arrays], self.redshift[i])

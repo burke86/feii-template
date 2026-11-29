@@ -89,6 +89,37 @@ def _synthetic(z=0.3, snr=40.0, seed=1):
     return dict(wave=wave_obs, flux=flux, ivar=1 / err**2, z=z, synthetic=True), p, fe
 
 
+def test_jaxsedfit_balmer_series_is_switched_off():
+    """jaxsedfit's own series (jaxsedfit#183) is conditioned away, so broad H-delta and n >= 7 count once."""
+    from numpyro import handlers
+
+    from feii_template.fitting import (
+        JAXSEDFIT_SERIES_SCALE_OFF, JAXSEDFIT_SERIES_SCALE_SITE, build_fit_config, build_problem, initial_values,
+        latent_info,
+    )
+
+    z = 0.3
+    wave_obs = np.exp(np.arange(np.log(3400.0 * (1 + z)), np.log(5500.0 * (1 + z)), 1.0e-4))
+    flam = 60.0 * (wave_obs / (1 + z) / 5000.0) ** -1.5 / (1 + z) ** 2
+    raw = dict(wave=wave_obs, flux=flam, ivar=1 / (flam / 40.0) ** 2, z=z, synthetic=True)
+    s = FitSettings(rest_range=(3400.0, 5500.0), two_pass=False, host=False)
+    spec = select_pixels(raw, s, object_id="synthetic")
+    blr = make_broad_line_component(s.lines)
+    problem = build_problem([build_fit_config(spec, s, line_component=blr, builtin_feii=True)])
+    model, args = problem.model(), problem.args(0)
+    sites, _ = latent_info(model, args)
+    assert JAXSEDFIT_SERIES_SCALE_SITE not in sites
+    values = initial_values(model, args, {}, seed=0)
+    tr = handlers.trace(handlers.substitute(handlers.seed(model, 0), data=values)).get_trace(*args)
+    if JAXSEDFIT_SERIES_SCALE_SITE not in tr:
+        pytest.skip("this jaxsedfit has no high-order Balmer series")
+    assert tr[JAXSEDFIT_SERIES_SCALE_SITE]["is_observed"]
+    np.testing.assert_allclose(float(np.ravel(tr[JAXSEDFIT_SERIES_SCALE_SITE]["value"])[0]), JAXSEDFIT_SERIES_SCALE_OFF)
+    series = np.asarray(tr["spectral_balmer_series_model"]["value"])
+    balmer = np.asarray(tr["spectral_balmer_model"]["value"])
+    assert np.max(np.abs(series)) < 1.0e-9 * max(np.max(np.abs(balmer)), 1.0e-30)
+
+
 def test_tiny_end_to_end_fit():
     """A short single-pass jaxsedfit fit of a synthetic spectrum reaches a good chi2 and recovers the metals."""
     from feii_template.fitting import fit_spectrum
