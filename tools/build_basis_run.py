@@ -22,14 +22,20 @@ ap.add_argument("--export", type=int, nargs="+", default=[2, 3, 4, 6])
 args = ap.parse_args()
 root = Path("training")
 split = json.load(open(root / "split.json"))
-files = []
+CHI2_MAX = 3.5  # skip failed fits (e.g. unflagged BAL troughs in slice C) so they do not shape the basis
+chi2 = {}
+for summary in root.glob(f"{args.label}_*/summary.jsonl"):
+    for line in open(summary):
+        r = json.loads(line)
+        chi2[r["object"]] = r["chi2_n"]
+files, skipped = [], []
 for sl, key in (("bridge", "bridge_train"), ("sliceB", "sliceB_train"), ("sliceC", "sliceC_train"),
                 ("bridge", "bridge_new")):
     for o in split.get(key, []):
         f = root / f"{args.label}_{sl}" / f"fit_{o}.pkl"
         if f.exists():
-            files.append(str(f))
-print(f"{len(files)} training fits", flush=True)
+            (skipped if chi2.get(o, 0.0) > CHI2_MAX else files).append(str(f) if chi2.get(o, 0.0) <= CHI2_MAX else f"{o} ({chi2[o]:.2f})")
+print(f"{len(files)} training fits; skipped (chi2/N > {CHI2_MAX}): {', '.join(skipped) or 'none'}", flush=True)
 out = root / "basis"
 nmf.run_masked(files, out, k_values=tuple(args.k))
 for K in args.export:
