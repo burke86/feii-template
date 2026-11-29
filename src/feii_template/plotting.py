@@ -138,3 +138,53 @@ def plot_components(result, out_pdf: str | Path) -> None:
     fig.tight_layout()
     fig.savefig(out_pdf)
     plt.close(fig)
+
+
+def plot_basis_comparison(composite_npz, basis_npz, out_pdf, *, title: str = "", basis_label: str = "basis",
+                          chi2: tuple[float, float] | None = None) -> None:
+    """jaxsedfit fit with the composite Fe II template against a fit with a basis (training.fit_jaxsedfit output).
+
+    Panels: (1) data and both total models with the power law + host; (2) Fe II of both fits
+    with the basis fit's Balmer continuum and emission lines; (3) standardized residuals of
+    both (25-pixel running mean). Flux densities are observed f_lambda (1e-17 cgs) against
+    rest wavelength.
+    """
+    from jaxsedfit.plotting import PLOT_COLORS
+
+    use_style()
+    c, b = np.load(composite_npz), np.load(basis_npz)
+    w, m, z = c["wave_rest"], c["mask"], float(c["z"])
+    to_flam = lambda f: np.asarray(f) / (1.0e-17 * (w * (1 + z)) ** 2 / 2.99792458e18 / 1.0e-26)
+    smooth = lambda x: np.convolve(x, np.ones(25) / 25, mode="same")
+    chi = chi2 or (np.nan, np.nan)
+    fig, ax = plt.subplots(3, 1, figsize=(12, 10), sharex=True, gridspec_kw=dict(height_ratios=[3, 2.2, 1.2]))
+    ax[0].plot(w[m], to_flam(c["flux_mjy"])[m], color=PLOT_COLORS["data"], lw=0.4, label="data")
+    ax[0].plot(w, to_flam(c["model"]), color=PLOT_COLORS["host"], lw=1.0, label=f"composite Fe II ($\\chi^2/N$ = {chi[0]:.2f})")
+    ax[0].plot(w, to_flam(b["model"]), color=PLOT_COLORS["model"], lw=1.0, label=f"{basis_label} ($\\chi^2/N$ = {chi[1]:.2f})")
+    ax[0].plot(w, to_flam(b["disk"] + b["host"]), color=PLOT_COLORS["agn_disk"], lw=1.0, ls="--", label="power law + host")
+    ax[0].set_ylim(0, np.nanpercentile(to_flam(c["flux_mjy"])[m], 99.7) * 1.1)
+    ax[0].set_ylabel(r"$f_\lambda$ ($10^{-17}$ cgs)")
+    if title:
+        ax[0].set_title(title, fontsize=11)
+    ax[0].legend(fontsize=8, ncol=2, loc="upper right")
+    ax[1].plot(w, to_flam(c["feii"]), color=PLOT_COLORS["host"], lw=1.0, ls="--", label="Fe II, composite fit")
+    ax[1].plot(w, to_flam(b["feii"]), color=PLOT_COLORS["feii"], lw=1.1, label=f"Fe II, {basis_label} fit")
+    ax[1].plot(w, to_flam(b["balmer"]), color=PLOT_COLORS["balmer"], lw=1.0, label="Balmer continuum + series")
+    ax[1].plot(w, to_flam(b["lines"]), color=PLOT_COLORS["agn_lines"], lw=0.8, alpha=0.6, label="emission lines")
+    top = max(np.nanmax(to_flam(c["feii"])), np.nanmax(to_flam(b["feii"])), np.nanmax(to_flam(b["balmer"])))
+    ax[1].set_ylim(0, 1.6 * top)
+    ax[1].set_ylabel(r"$f_\lambda$ ($10^{-17}$ cgs)")
+    ax[1].legend(fontsize=8, ncol=2, loc="upper right")
+    for fit, col, lab in ((c, PLOT_COLORS["host"], "composite"), (b, PLOT_COLORS["model"], basis_label)):
+        r = (fit["flux_mjy"] - fit["model"]) / fit["err_mjy"]
+        ax[2].plot(w[m], smooth(r[m]), color=col, lw=0.9, label=lab)
+    ax[2].axhline(0, color="0.5", lw=0.6)
+    ax[2].set_ylim(-4, 4)
+    ax[2].set_ylabel("(data − model) / σ\n(25-px mean)")
+    ax[2].set_xlabel(WAVE_LABEL)
+    ax[2].legend(fontsize=8, ncol=2, loc="upper right")
+    for a in ax:
+        a.axvline(3647.05, color="0.7", lw=0.6, ls=":")
+    fig.tight_layout()
+    fig.savefig(out_pdf)
+    plt.close(fig)

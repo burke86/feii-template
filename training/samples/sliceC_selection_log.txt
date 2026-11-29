@@ -1,0 +1,54 @@
+294331 spectra, 285380 unique objects at 0.9 < z < 1.3 (slice C)
+  valid Mg II, UV Fe II and continuum (2500, 3000, 4200 A) measurements: 268452 of 285380 kept
+  median S/N per pixel >= 15: 9097 of 268452 kept
+  not flagged BAL: 9097 of 9097 kept
+  Galactic E(B-V) < 0.08: 8357 of 9097 kept
+  alpha_nu(2500-4200): blue peak 0.08, median 0.10; cut at -0.22
+  color difference alpha_nu(2500-3000) - alpha_nu(2500-4200): median -0.60, robust sigma 0.30; keep within 2.5 sigma
+  not reddened (2500-4200 color above the cut and normal 2500-3000 vs 2500-4200 curvature): 6584 of 8357 kept
+  R_FeII,UV = FE_UV_EW / EW(Mg II broad) quartile edges 1.03, 1.23, 1.54
+  grid (rows R_FeII,UV, columns FWHM Mg II (km/s) [1000, 2500, 4000, 6000, 10000]): available / selected
+    R_FeII,UV 0.00-1.03:     2/2    313/2    895/2    414/2
+    R_FeII,UV 1.03-1.23:    17/2    679/2    767/2    173/2
+    R_FeII,UV 1.23-1.54:    88/2    848/2    531/2    165/2
+    R_FeII,UV 1.54-inf:   233/2    752/2    376/2    219/2
+  held-out cells (row, column): (0,2), (3,0), (3,3), (2,1), (1,3)
+selected 32 training + 5 held-out objects; S/N 23-100
+  TARGETID  SURVEY  Z_SYS  SNR_ALL_MEDIAN  R_FEII  FWHM_HB  R_FEII_UV  FWHM_MGII  HELD_OUT
+  39627670673170040  sv1  1.161  33.571  nan  nan  0.895  2494.028  False
+  39628527888237039  main  1.268  23.023  nan  nan  1.015  2389.122  False
+  39627829498875994  sv1  1.112  100.016  nan  nan  1.031  3807.980  False
+  39633278931569346  sv1  0.988  83.010  nan  nan  0.930  3561.329  False
+  39627879117492974  main  0.909  71.967  nan  nan  0.828  5866.442  False
+  39632944989472205  sv1  0.949  65.504  nan  nan  0.941  5979.570  False
+  39633494065810599  sv1  1.006  48.940  nan  nan  0.996  7820.814  False
+  39628528198619277  main  1.125  47.060  nan  nan  1.010  6136.680  False
+  39633561279531625  sv1  0.960  61.059  nan  nan  1.175  2115.336  False
+  39627701396442884  main  1.160  28.562  nan  nan  1.172  2491.471  False
+  39628221951524879  sv1  1.119  81.346  nan  nan  1.131  3716.690  False
+  39628521445787606  sv1  1.071  65.564  nan  nan  1.115  3228.756  False
+  39633263865627694  sv1  1.057  62.583  nan  nan  1.077  4471.099  False
+  39632955940798557  sv1  0.945  62.120  nan  nan  1.115  4660.480  False
+  39627847593101994  main  1.298  49.676  nan  nan  1.127  6830.206  False
+  39628313567695357  sv1  1.103  47.598  nan  nan  1.031  9080.675  False
+  39627811404646994  sv1  1.060  65.995  nan  nan  1.331  2342.982  False
+  39627649777140457  main  1.185  46.107  nan  nan  1.524  2313.422  False
+  39627694878497247  main  1.184  66.977  nan  nan  1.324  3016.900  False
+  39627853700008939  sv1  1.213  66.161  nan  nan  1.277  3434.101  False
+  39633324653675457  sv1  0.925  98.085  nan  nan  1.294  4342.274  False
+  39627239263832611  sv1  1.006  57.890  nan  nan  1.236  4556.205  False
+  39627712855284192  sv1  1.236  66.671  nan  nan  1.486  7830.975  False
+  39628122148047808  main  1.113  55.493  nan  nan  1.470  8672.033  False
+  39628063150967121  sv1  0.924  53.131  nan  nan  2.191  2291.675  False
+  39633481428373027  sv1  1.047  49.970  nan  nan  1.756  2431.008  False
+  39633487958903497  sv1  1.017  67.885  nan  nan  1.613  3766.006  False
+  39627860377341000  main  0.945  64.012  nan  nan  1.622  3085.745  False
+  39633331511362937  sv1  1.243  74.899  nan  nan  2.341  4191.706  False
+  39627580986361974  main  0.916  61.840  nan  nan  1.653  4464.283  False
+  39628092720810654  sv1  0.918  61.594  nan  nan  1.551  7119.716  False
+  39627624284162286  main  1.162  53.481  nan  nan  1.564  6953.085  False
+  39633562873367267  sv1  1.060  64.469  nan  nan  0.930  4988.048  True
+  39627654256656874  main  1.134  46.624  nan  nan  1.557  2392.661  True
+  39633419142957282  sv3  1.294  52.248  nan  nan  2.857  7513.246  True
+  39627658597767397  sv1  0.971  65.694  nan  nan  1.376  3506.212  True
+  39627812474196296  main  1.042  45.258  nan  nan  1.069  7247.193  True

@@ -1,0 +1,62 @@
+627225 spectra, 610275 unique objects at 1.5 < z < 2.2 (slice D)
+  valid Mg II, UV Fe II and continuum (1700, 2500, 3000 A) measurements: 604889 of 610275 kept
+  median S/N per pixel >= 15: 14716 of 604889 kept
+  not flagged BAL in the VAC (BAL_FLAG is evaluated at this z: values -1, 0, 1): 13731 of 14716 kept
+  Galactic E(B-V) < 0.08: 12692 of 13731 kept
+  alpha_nu(1700-3000): blue peak -0.42, median -0.45; cut at -0.72
+  color difference alpha_nu(1700-2500) - alpha_nu(1700-3000): median +0.05, robust sigma 0.08; keep within 2.5 sigma
+  not reddened (1700-3000 color above the cut and normal 1700-2500 vs 1700-3000 curvature): 10056 of 12692 kept
+  R_FeII,UV = FE_UV_EW / EW(Mg II broad) quartile edges 1.15, 1.35, 1.62
+  grid (rows R_FeII,UV, columns FWHM Mg II (km/s) [1000, 2500, 4000, 6000, 10000]): available / selected
+    R_FeII,UV 0.00-1.15:    12/2    492/2   1412/2    571/2
+    R_FeII,UV 1.15-1.35:     9/2    860/2   1325/2    308/2
+    R_FeII,UV 1.35-1.62:    43/2   1014/2   1176/2    265/2
+    R_FeII,UV 1.62-inf:   134/2   1069/2    905/2    329/2
+  held-out cells (row, column): (0,2), (3,0), (3,3), (2,2), (1,1)
+  BAL screen (bal_screen.py: 20-pixel smoothing, run below 0.85 x continuum at least 1500 km/s wide, 3000-25000 km/s blueward of C IV, Si IV, Al III, Mg II): 44 candidates screened, 7 rejected and replaced by the next-best object in the cell
+    39627818488826205 (z 1.511, S/N 23): CIV 10484 km/s
+    39633339736394452 (z 1.672, S/N 46): CIV 11008 km/s
+    39633278923179863 (z 1.530, S/N 46): CIV 14013 km/s
+    39627690461893309 (z 1.600, S/N 39): CIV 1667 km/s
+    39633296950297042 (z 2.133, S/N 89): CIV 2224 km/s
+    39627676691995649 (z 2.035, S/N 57): CIV 3316 km/s, SiIV 2597 km/s
+    39633565742270724 (z 1.583, S/N 66): CIV 15643 km/s
+selected 32 training + 5 held-out objects; S/N 19-100
+  TARGETID  SURVEY  Z_SYS  SNR_ALL_MEDIAN  R_FEII  FWHM_HB  R_FEII_UV  FWHM_MGII  HELD_OUT
+  39633421907004476  sv3  1.602  21.015  nan  nan  0.827  2437.641  False
+  39633263941126781  sv1  1.503  19.320  nan  nan  0.981  2033.514  False
+  39627800415573145  sv3  1.604  45.062  nan  nan  1.105  3060.637  False
+  39627752193659493  sv3  1.762  44.603  nan  nan  1.087  3886.918  False
+  39627670668972861  sv1  1.707  82.167  nan  nan  1.109  4768.627  False
+  39627776348657601  sv3  1.822  79.934  nan  nan  1.130  5287.184  False
+  39633304562961665  sv3  1.864  87.308  nan  nan  1.131  6791.109  False
+  39627872658263483  main  1.594  52.511  nan  nan  0.538  7984.276  False
+  39627588318006616  main  1.708  26.506  nan  nan  1.312  2137.514  False
+  39628502231681141  sv1  1.582  23.434  nan  nan  1.318  1719.945  False
+  39627758145373419  sv3  1.920  60.123  nan  nan  1.326  3855.369  False
+  39628319116756130  sv1  1.785  58.859  nan  nan  1.167  3999.425  False
+  39633416991279511  sv3  1.779  64.594  nan  nan  1.223  4114.036  False
+  39627769671320180  sv3  1.903  64.315  nan  nan  1.229  4990.065  False
+  39627684317236284  main  1.645  48.452  nan  nan  1.175  6268.827  False
+  39627866463273749  main  2.157  46.593  nan  nan  1.252  6793.698  False
+  39633271012722327  sv1  1.664  34.474  nan  nan  1.575  2205.785  False
+  39628204670978773  sv1  1.753  34.366  nan  nan  1.368  2358.008  False
+  39633419746936048  sv3  1.844  74.604  nan  nan  1.589  3841.947  False
+  39628449278593727  sv3  1.929  70.814  nan  nan  1.530  3375.220  False
+  39627782216484008  main  1.879  71.137  nan  nan  1.424  4036.555  False
+  39627648523043260  main  2.114  68.785  nan  nan  1.510  5029.851  False
+  39627781713170828  sv3  1.994  75.931  nan  nan  1.457  6673.295  False
+  39633275223802766  sv3  1.858  73.261  nan  nan  1.399  6354.588  False
+  39633282668692704  sv1  2.011  59.583  nan  nan  1.818  2461.643  False
+  39627714772078926  main  1.818  48.653  nan  nan  5.299  2129.798  False
+  39633183393713624  main  2.144  68.868  nan  nan  1.702  3485.058  False
+  39627841591054723  sv1  2.056  68.399  nan  nan  1.777  3567.553  False
+  39633259994284839  sv1  1.852  99.694  nan  nan  1.830  4007.009  False
+  39627715631908253  main  2.135  81.433  nan  nan  3.419  5264.995  False
+  39627775627236187  main  1.982  59.619  nan  nan  3.235  8616.591  False
+  39627684703113200  main  2.171  52.607  nan  nan  2.511  6331.967  False
+  39633278931570093  sv1  1.518  72.509  nan  nan  1.087  4696.016  True
+  39627784221368972  main  1.969  47.065  nan  nan  6.032  2367.845  True
+  39633353049113314  sv1  1.500  52.595  nan  nan  2.134  7595.777  True
+  39627709688583146  main  2.106  59.305  nan  nan  1.541  4635.859  True
+  39628506178521419  sv1  1.583  58.061  nan  nan  1.228  3849.527  True

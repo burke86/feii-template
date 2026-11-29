@@ -155,9 +155,58 @@ def compare_main(argv=None):
         print(f"{k}: {v}")
 
 
+def train_main(argv=None):
+    from .training import SLICES, run_learning
+
+    ap = argparse.ArgumentParser(description="Learning fits of one redshift slice (resumable; finished fits are skipped).")
+    ap.add_argument("slice", choices=list(SLICES), help="redshift slice (objects listed in <root>/split.json)")
+    ap.add_argument("--root", default="training", help="training directory with split.json (default: training)")
+    ap.add_argument("--spectra", help="directory of the spectrum pickles (default: $FEII_SPECTRA or ./spectra)")
+    ap.add_argument("--which", nargs="+", default=["train", "held_out"], help="object lists to fit (also: new)")
+    ap.add_argument("--tie", type=float, default=0.75, help="metal width tie to broad H-beta (0 to disable)")
+    ap.add_argument("--chunk", type=int, default=8, help="spectra compiled and fitted together")
+    a = ap.parse_args(argv)
+    run_learning(a.slice, root=a.root, spectra=a.spectra, which=a.which, tie=a.tie or None, chunk=a.chunk)
+
+
+def basis_main(argv=None):
+    from .training import build_spectral_basis, training_fits
+
+    ap = argparse.ArgumentParser(description="Spectral Fe II bases (K components) from the training fits of all slices.")
+    ap.add_argument("--root", default="training", help="training directory (default: training)")
+    ap.add_argument("--k", type=int, nargs="+", default=[3, 4, 6], help="numbers of components (default: 3 4 6)")
+    ap.add_argument("--iters", type=int, default=3000)
+    a = ap.parse_args(argv)
+    files = training_fits(a.root)
+    print(f"{len(files)} training fits (chi2/N <= 3.5)", flush=True)
+    for K in a.k:
+        info = build_spectral_basis(files, K, f"{a.root}/basis/feii_basis_K{K}.npz", iters=a.iters)
+        print(f"K={K}: relative error {info['relative_error']:.3f}, learned range "
+              f"{info['learned_range'][0]:.0f}-{info['learned_range'][1]:.0f} A -> {info['out']}", flush=True)
+
+
+def kselect_main(argv=None):
+    from .training import kselect
+
+    ap = argparse.ArgumentParser(description="Fit held-out spectra in jaxsedfit with the composite and each basis.")
+    ap.add_argument("--root", default="training", help="training directory with basis/ (default: training)")
+    ap.add_argument("--spectra", help="directory of the spectrum pickles (default: $FEII_SPECTRA or ./spectra)")
+    ap.add_argument("--k", type=int, nargs="+", default=[3, 4, 6])
+    ap.add_argument("--out", default="validation/kselect")
+    ap.add_argument("--extra", nargs="*", default=[],
+                    help="more spectra as name=path.pkl (append :sdss for an SDSS spectrum)")
+    a = ap.parse_args(argv)
+    extra = []
+    for item in a.extra:
+        name, path = item.split("=", 1)
+        extra.append((name, path.removesuffix(":sdss"), path.endswith(":sdss")))
+    kselect(a.k, root=a.root, spectra=a.spectra, out=a.out, extra=extra)
+
+
 COMMANDS = {
     "build-linelist": build_linelist_main, "stream-vac": stream_vac_main, "select": select_main, "fetch": fetch_main,
     "fit": fit_main, "fit-batch": fit_batch_main, "nmf": nmf_main, "compare": compare_main,
+    "train": train_main, "basis": basis_main, "kselect": kselect_main,
 }
 
 

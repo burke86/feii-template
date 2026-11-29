@@ -47,6 +47,12 @@ The SSP file path can also be set with `--ssp` or `ssp_file` in the config. On a
 time and cap XLA threads, for example
 `export XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`.
 
+## Training the Fe II basis for jaxsedfit
+
+The learning runs that build the K-component Fe II basis (learning fits per redshift slice, masked-NMF basis, K
+selection in jaxsedfit) have their own guide: **[TRAINING.md](TRAINING.md)**. In short: `tools/run_training.sh`, or
+`feii-train <slice>`, `feii-basis`, `feii-kselect` one step at a time.
+
 ## Quickstart (one command per step)
 
 | Step | Command |

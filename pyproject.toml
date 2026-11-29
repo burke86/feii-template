@@ -34,6 +34,9 @@ feii-fit = "feii_template.cli:fit_main"
 feii-fit-batch = "feii_template.cli:fit_batch_main"
 feii-nmf = "feii_template.cli:nmf_main"
 feii-compare = "feii_template.cli:compare_main"
+feii-train = "feii_template.cli:train_main"
+feii-basis = "feii_template.cli:basis_main"
+feii-kselect = "feii_template.cli:kselect_main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
