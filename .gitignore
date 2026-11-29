@@ -13,3 +13,10 @@ __pycache__/
 # editors / OS
 .DS_Store
 *.tmp
+# package: ship the compact line list, reference fit and NMF bases
+!src/feii_template/data/
+!src/feii_template/data/*.npz
+*.egg-info/
+.pytest_cache/
+scratch/
+tempdata.h5

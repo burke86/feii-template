@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "feii_template"
+version = "0.1.0"
+description = "Physically grounded Fe II (plus Ti II, Cr II, Fe III) line model for quasar spectra, as a jaxsedfit component"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "numpy>=2.2",
+  "scipy",
+  "astropy",
+  "matplotlib",
+  "pyyaml",
+  "jax==0.12.1",
+  "jaxlib==0.12.1",
+  "numpyro==0.22.0",
+  "optax",
+  "jaxsedfit @ git+https://github.com/burke86/jaxsedfit.git@main",
+]
+
+[project.optional-dependencies]
+desi = ["sparclclient"]
+test = ["pytest"]
+
+[project.scripts]
+feii-build-linelist = "feii_template.cli:build_linelist_main"
+feii-stream-vac = "feii_template.cli:stream_vac_main"
+feii-select = "feii_template.cli:select_main"
+feii-fetch = "feii_template.cli:fetch_main"
+feii-fit = "feii_template.cli:fit_main"
+feii-fit-batch = "feii_template.cli:fit_batch_main"
+feii-nmf = "feii_template.cli:nmf_main"
+feii-compare = "feii_template.cli:compare_main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+feii_template = ["data/*.npz"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
