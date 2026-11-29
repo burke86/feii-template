@@ -476,3 +476,12 @@ Caveats to carry forward:
   object-to-object scatter in the fitted metal spectra is not captured by a few shared components (likely
   per-object fit noise/degeneracy plus real diversity). Decisive test is still template-mode refits in data space
   (χ² vs the full fits and BG92 as K grows), on the larger sample. Bases saved as data/nmf_basis_K{1..6}.npz.
+
+### Caveat 8 (found 2026-11-28, 11:40 PM): metal width at its upper bound in run 5
+
+In 35 of 66 run-5 fits the metal FWHM sits at the 5,000 km/s bound (median 5,000; 16-84% 2,080-5,000 km/s).
+The fits in which the window rule, Mg II shape and caps were added let the iron broaden into a smooth
+pseudo-continuum again (the earlier optical-only width was about 1,400 km/s; the reference was 1,260-1,690 km/s
+in earlier configurations). The packaged jaxsedfit version shows the same (3 of 4 objects). This undermines the
+learned line strengths and the NMF until fixed: candidates are a prior tying the metal width to the broad H-beta
+width (the literature ratio about 0.7-0.75) or a lower bound, checked against the optical-only fits.
