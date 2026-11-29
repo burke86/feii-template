@@ -311,3 +311,15 @@ strengths across objects is the test. Fix first: cap narrow Mg II at about 30% o
   robust σ 0.26; keep within 2.5σ. The PyQSOFit power-law slope is not used: it is degenerate with the
   polynomial in their continuum model (passes only 18%).
 - S/N of the selected objects: 19-80.
+
+### Bridge batch: first object (the reference) and stop (2026-11-28)
+
+- High-order Balmer series now rendered on the 10 km/s grid and FFT-broadened (2 FFTs instead of 88 Gaussians per
+  pixel); verified identical (χ² 12,146 and Balmer-window χ²/N 1.69 for the saved two-zone fit).
+- Batch configuration (one zone, Ti II / Cr II capped 0.2, Ti II / Cr II term priors N(0, 1), edge ties, narrow
+  Mg II cap 0.3, warm start from the non-Balmer one-zone fit) gave a worse fit of the reference object than the
+  earlier best: χ²/N 1.98 vs 1.60, 5000-5500 A 2.51 vs 1.75 (BG92 level), not converged (gradient norm 14),
+  Mg II 510 / 6,270 km/s. Figures: batch_ref_vs_best.pdf, batch_ref_zoom_5000_5500.pdf.
+- Batch stopped after the reference (the BG92 continuum fits are kept and reused).
+- Next: rerun with the configuration of the earlier best fit (two zones, Balmer edge fitted, Ti II / Cr II cap 0.2,
+  no extra term-prior tightening), warm-started from that fit for every object, plus the narrow Mg II cap.
