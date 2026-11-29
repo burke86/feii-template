@@ -424,3 +424,27 @@ Eddington trends); learn on S/N ≥ 20, validate on S/N 5-15.
   same places as the data-minus-BG92 excess, but about 1.5-2x stronger; residual +3σ at 2835 A.
 - Ti II sitting at its cap in most objects suggests Ti II is still used to patch residuals; worth a lower cap or
   checking which Ti II features carry the flux.
+
+### Batch run 5 (current defaults) and known caveats (2026-11-28, accepted as good enough for now)
+
+Configuration: one zone, 25 km/s grid, pruned list, fewer free parameters, Balmer edge fitted with the high-order
+series, window rule under Mg II, H-beta, H-gamma, H-delta, He II (Fe II under Mg II uses species-mean terms),
+H-beta-shaped broad Mg II (width scale ~ 1 ± 0.25, offset ~ 0 ± 1000 km/s), Ti II / Cr II capped at 0.2 × Fe II in
+amplitude and rendered flux, narrow Mg II ≤ 0.3 × broad, H-gamma/H-beta prior, amplitude anchor, line-flux reset;
+each object warm-started from its own run-3 fit. Outputs fitopt_line5_*, summary in data/batch/summary5.txt.
+
+First 4 objects: all beat BG92 (χ²/N 1.35-2.15 vs 1.62-3.57); the previously failed ...753418 is fixed (1.79,
+Mg II 1,914 vs BG92 1,953); Mg II width scales 0.77-1.33.
+
+Caveats to carry forward:
+1. **Mg II flux is low against BG92** (about 0.65-1.0 ×; ...135718 at 0.66): the term model predicts more Fe II
+   under Mg II than the BG92 template. Unresolved which is right; Mg II values are provisional.
+2. **Ti II sits at the 0.2 rendered-flux cap in essentially every object** (Cr II near it in some): the fit still
+   uses Ti II to patch residuals. Check which Ti II features carry the flux before trusting minor-species results.
+3. **Half-maximum Mg II FWHM is not meaningful** for the two-component H-beta shape (narrow core on a broad base);
+   use the width scale factor or a second-moment width.
+4. **DESI resolution is not modeled** (instrumental 55-150 km/s FWHM, absorbed into fitted widths); negligible for
+   Fe II and broad lines, about 5-10% inflation of narrow-line widths at the blue end.
+5. **Single-object fits are not fully converged** (stage-B gradient norms 5-50) and depend on warm starts.
+6. **Pruned line list** comes from 7 early fits; unusual objects may need lines that were dropped.
+7. **Line-space NMF is noisy** (blend degeneracy): judge dimensionality in spectral space / template-mode refits.
