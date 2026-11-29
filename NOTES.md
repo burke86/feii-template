@@ -1,0 +1,313 @@
+# Empirical Fe II template from DESI: working log
+
+Goal: a flexible, physically grounded Fe II (and other metal) emission model for quasar spectra, better than
+the BG92 + UV templates (jaxqsofit) and the BV08 template (jaxsedfit), able to vary with excitation and
+ionization. Approach: forward-model a real atomic line list (Kurucz) with fitted strengths, rather than
+CLOUDY grids (radiative transfer still cannot reproduce I Zw 1 line by line) or a pixel template.
+
+All work lives in `~/research/feii_template` (code/, data/, figures/). Fits run one at a time
+(about 1.2-1.5 GB peak, 1-3 min each) with XLA capped at 4 threads.
+
+## Test object
+
+- DESI DR1 quasar `09d2a2d9-8871-11ef-b603-525400f334e1` (targetid 39627962240205124), z = 0.6486.
+- Chosen from 2,939 SPARCL QSO spectra at 0.6 < z < 0.75 (both the Mg II and H-beta regions in DESI's range):
+  S/N 38 at 4000-5500 A, R_FeII = 1.32, H-beta FWHM about 1,900 km/s. An I Zw 1-like narrow-line Seyfert 1.
+- Backup object: `05d4e31e` (S/N 40, R_FeII 0.92).
+
+## Line lists
+
+- Kurucz `gf2601.pos` (Fe II, observed levels), `gf2601.lines` (adds predicted levels, streamed and filtered),
+  `gf2201.pos` (Ti II), `gf2401.pos` (Cr II), `gf2602.pos` (Fe III). Air to vacuum above 2000 A.
+- Working Fe II list (`lines_FeII_hot.npz`): 2000-6100 A, log gf > -4, E_low < 9 eV, E_up < 14.5 eV;
+  11,558 lines in 2,066 multiplets. With Ti II, Cr II and Fe III: 24,063 lines.
+- Loosening log gf from -3 to -5 mattered: weak intercombination lines (multiplets 48, 55) are strong in quasars.
+  Predicted-level lines add mostly UV lines.
+
+## Line-strength models tried
+
+| Model | Idea | Outcome |
+|---|---|---|
+| Boltzmann baseline | strength ∝ gf exp(-E_up/kT), per-multiplet deviation ~ N(0,1) | Optical multiplets need e^4-e^7 boosts (the "Fe II problem"); the prior blocks them |
+| Term factorization | strength ∝ P(upper term) × E(lower term) × gf/λ³ (optically thin branching) | Too rigid alone (χ²/N 2.98) |
+| Terms + multiplet deviations | as above plus per-multiplet N(0,1) | Workable; the main model since |
+| + Ti II, Cr II, Fe III | same structure, per-species amplitude, Cr II/Ti II priors ~5% of Fe II | Big gain in UV and optical (2.47 to 2.13) |
+| Sobolev escape probability | lower-term populations enter through τ = τ0 gf λ P_low, β(τ) | Did not help; more ways to make a smooth floor |
+
+## Kinematics (line widths) tried
+
+| Variant | Outcome |
+|---|---|
+| One width for all metals | Width dragged to 2,600-3,500 km/s by the UV; optical blends blurred |
+| Gaussian vs Lorentzian | Lorentzian slightly worse |
+| UV/optical split at 3500 A | Rejected as unphysical (and the free version still went broad) |
+| Width vs lower-level energy, log FWHM = a + b E_low | Physical direction (b = -0.12/eV: low levels about 3,500, metastable about 2,500 km/s) but optical still too broad |
+| Width vs optical depth proxy (gf λ e^{-E_low/kT}) | Failed: widths ran to the 5,000 km/s cap, b negative (thick lines narrower), 5000-5500 A χ²/N 4.1 |
+
+## Key results
+
+Optical-only fit (3950-5900 A), single stage:
+
+| Model | χ²/N optical | χ²/N 5000-5500 A | metal FWHM |
+|---|---|---|---|
+| Line model (terms + multiplets + metals) | **1.38** | **1.63** | 1,430 km/s |
+| BG92 optical template | 2.41 | 2.42 | about 1,180 km/s total |
+
+The line model fits every 5000-5500 A blend; BG92 underpredicts 5150-5300 A by 2-3σ. So the line set and
+strength model are adequate for the optical when the optical is fit alone.
+
+Full range (2200-5900 A, Balmer edge masked):
+
+| Model | χ²/N | χ²/N 5000-5500 A | Mg II flux / FWHM |
+|---|---|---|---|
+| BG92 + UV | 2.35 | 2.50 | 1,876 / 4,120 km/s (stable in every variant) |
+| Line model, one width | 2.13-2.22 | about 2.5 | Fe II takes most of Mg II |
+| Line model, optical width fixed 1,430 (3500 A split) | 1.78 | 2.55 | 1,494 / 3,520 |
+| Line model, escape probability | 1.94 | 2.81 | 1,401 / 3,810 |
+| Line model, width vs E_low + slope prior | 1.74 | 2.53 | 962 / 10,200 (broken) |
+
+## Mg II and line-window degeneracy
+
+- Single-stage line model moved most of Mg II into Fe II/Cr II (Fe II peak exactly at 2800 A).
+- "Fix parameters with >50% flux under the lines at baseline" made it worse (fixed terms too strong; metals
+  smeared to 10,000 km/s). "Tie fixed terms to the mean of free terms" fixed that (Mg II 2,075 / 4,100 km/s).
+- Injection tests (single stage): Mg II recovered at 0.29-0.73 even on self-generated spectra; BG92 recovered
+  0.90 on line-model-generated spectra. A fixed shape under Mg II is what keeps templates safe.
+- Two-stage fit (metals and continuum from window-free pixels, then lines with metals frozen): no leak by
+  construction, but the line model's extrapolation into windows is arbitrary (Ti II a2G-z2G at 3902/3915 A
+  predicted at about 45 units in the Balmer-edge window; metal floor under Mg II about 25 units). Cross test:
+  metals under Mg II 2,904 vs truth 175. BG92 two-stage: Mg II unchanged, Balmer-edge residual +0.4%.
+
+## Physical interpretation so far
+
+1. **Optical Fe II needs strong departures from LTE** (metastable lower levels at 2.6-3.2 eV heavily
+   populated, UV resonance lines suppressed by optical depth). The term factorization captures this.
+2. **Optical and UV Fe II do not share one width in this object.** Optical blends want about 1,400 km/s; the
+   UV metals want broader. Lines from the same upper term (for example z6P emits UV lines and multiplet 42)
+   with different widths imply more than one emitting zone: the optically thick UV branches and the thin
+   optical branches escape from different gas (optical Fe II farther out, consistent with longer
+   reverberation lags and widths narrower than H-beta in the literature).
+3. **The recurring failure is metal-continuum degeneracy.** Any flexible metal model with a free width can
+   imitate a smooth continuum (UV floor replacing the Balmer continuum and power law; broad optical width
+   filling valleys). Single-spectrum fits will always exploit this. A slope prior (α_λ ≈ -1.5 ± 0.5) helped.
+4. **Simple width laws do not separate the zones.** Neither lower-level energy nor an optical-depth proxy
+   reproduces "narrow optical, broad UV"; the shared-term coupling across UV and optical remains the limit.
+5. **Extrapolation needs few parameters per object.** With thousands of free strengths per spectrum, the
+   model's predictions under strong lines are unconstrained. Learning the strengths jointly from many quasars
+   (NMF-style shared patterns, few amplitudes per object) is the route to template-like stability.
+
+## Open questions / next options
+
+- Two-zone model: two full sets of term populations with two widths (inner broad, outer narrow), each zone
+  physically consistent, instead of a wavelength split or a single width law.
+- Continuum: model the Balmer edge (high-order Balmer lines tied to the Balmer continuum) so the UV continuum
+  is pinned; consider stronger continuum priors.
+- Joint fit of 20-100 strong-Fe II DESI quasars with shared patterns.
+- Check the optical-only result on the backup object.
+
+## Literature review: Fe II emission zones (2026-11-28, abstract-level, citations checked by a research agent)
+
+- **Optical Fe II widths** are typically about 0.7-0.75 × broad H-beta: Hu et al. 2008 (ApJ, 4,037 SDSS QSOs; medians 2,533 vs 3,445 km/s), Barth et al. 2013 (ApJ 769, 128; about 0.75, template-dependent), Gaskell et al. 2022 (AN; about 70%). Kovačević, Popović & Dimitrijević 2010 (ApJS 189, 15): Fe II 1,430 ± 440 km/s, correlates best with an H-beta intermediate (ILR) component (r = 0.73). Marinello et al. 2016: NIR Fe II about 30% narrower than Pa-beta. Our object: 1,400/1,950 ≈ 0.72, typical.
+- **UV vs optical Fe II widths** in the same objects: similar on average with large scatter and weak correlation (Kovačević-Dojčinović & Popović 2015: 2,530 vs 2,360 km/s, r = 0.39; Kovačević-Dojčinović et al. 2025: 4,810 vs 4,740; Le & Woo 2019: comparable below 3,200 km/s). UV Fe II is more redshifted (1,150 vs 350 km/s; KD&P 2015). So a broad UV Fe II is not a universal rule.
+- **Reverberation**: optical Fe II lags 1.5-1.9 × H-beta (Barth 2013), 2.2 × in 3C 273 (Zhang et al. 2019); equal to H-beta in most NLS1s (Hu et al. 2015). UV Fe II + Balmer continuum lags like Ly-alpha in NGC 5548 (Maoz et al. 1993).
+- **Multi-component practice** splits by kinematic system, with all lines in a system sharing width and shift: Véron-Cetty, Joly & Véron 2004 (I Zw 1: Lorentzian 1,100 km/s system + narrow 280 km/s system), Dong et al. 2010/2011 (broad + narrow Fe II, narrow about 560 km/s in 60% of type 1s), Kovačević-Dojčinović et al. 2025 (each line in ILR + VBLR Gaussians, widths shared; closest analog). Nobody splits by wavelength.
+- **Physics**: Ferland et al. 2009 (ApJ 707, L82): UV Fe II strongly inward-beamed because of large optical depth, optical Fe II nearly isotropic, so optical depth changes the UV/optical ratio seen from different gas. Baldwin et al. 2004: the UV bump needs about 100 km/s microturbulence or a separate dense component. Panda 2020: optical Fe II needs high density, low ionization parameter.
+- **Width vs level**: only KD 2025 (forbidden / high-level groups about 450 km/s narrower; multiplets 27/28 narrower above 4,000 km/s), attributed to stratification and self-absorption.
+
+**Interpretation for our model.** A kinematic two-zone split with full level populations per zone is the approach the literature supports. Per-zone optical depth (escape) is physically motivated (Ferland 2009). But UV and optical Fe II widths are often similar, so the broad UV width in our full-range fits may be partly continuum / Mg II / Balmer-continuum degeneracy rather than intrinsic. Tie zone widths to the H-beta kinematic components (ILR-like and broad) rather than leaving them free.
+
+## Width vs optical depth, and the continuum decision (2026-11-28)
+
+- **Width vs optical-depth proxy** (FWHM = exp(a + b log10 τ), τ ∝ gf λ e^{-E_low/kT}, strong-line windows masked,
+  slope prior): failed. Widths ran to the 5,000 km/s cap (UV about 5,000, optical about 4,400 km/s); b = -0.23
+  (thick lines narrower, opposite of the hypothesis); 5000-5500 A χ²/N 4.1 vs BG92 2.1 in the same setup.
+- **Diagnosis.** In every full-range variant the metal model replaces part of the UV power law and Balmer
+  continuum with a smooth pseudo-continuum; broad widths are a symptom of that, not the cause. Suspected source:
+  the dense forest of high-excitation (E_low > 5 eV, many predicted-level) UV lines (17,889 of about 24,000
+  lines), which becomes a floor once broadened. UV floor grew from about 15-25 (basic list) to 25-40 (hot list)
+  to about 85 (escape model).
+- **Decision (user).** Fix the power law and Balmer continuum at the BG92 + UV fit's values
+  (`CONT_FROM=full_bg92` in `fit_opt.py`) for the single-object experiments. BG92's continuum is physically
+  sensible (α_λ about -2.1, modest Balmer continuum) because its Fe II floor is fixed by the template; this
+  inherits the template floor convention used in most quasar fits. Purpose: separate "can the line model
+  reproduce the blend structure" from "how is flux split between Fe II and continuum". Later: a softer prior
+  around the BG92 continuum, then the joint multi-quasar fit to break the degeneracy without a convention.
+- **Widths.** Not tied to H-beta (user preference); bounded free widths, to see whether the broad UV width
+  disappears once the floor cannot absorb the continuum.
+
+### Result: line model on the fixed BG92 continuum
+
+| | χ²/N total | UV | optical | 5000-5500 A | metal FWHM | Mg II flux / FWHM |
+|---|---|---|---|---|---|---|
+| Line model, continuum fixed to BG92 | **1.87** | **1.67** | **2.01** | 2.87 | 1,690 km/s | 1,063 / 3,580 |
+| BG92 + UV | 2.35 | 2.24 | 2.43 | 2.50 | about 1,180 total | 1,876 / 4,120 |
+
+- Fixing the continuum removed the UV metal floor (UV metal flux now about 5-10 units, like BG92) and the width
+  dropped from 2,600-5,000 to 1,690 km/s. This confirms the broad widths were a symptom of continuum soaking.
+- UV structure is still fitted better than BG92.
+- 5000-5500 A is still worse than the optical-only fit (2.87 vs 1.63): the model is too weak at 5200 and 5320 A and
+  misses 5370 A. With the continuum and width no longer to blame, the remaining cause is the shared term structure
+  coupling UV and optical line strengths (the same upper and lower terms emit in both). This is what a
+  two-zone model with zone-specific escape factors (Ferland et al. 2009 optical-depth beaming) would address.
+- Mg II flux is low (1,063 vs 1,876) even though metals under Mg II are small (328); to check.
+
+### Result: two-zone line model on the fixed BG92 continuum (first attempt)
+
+Zones share upper-term populations, multiplet deviations and species amplitudes; each zone has its own
+lower-term escape factors, amplitude, width and shift (zone 2 forced broader). Started cold (zone 1 at
+1,400 km/s, zone 2 at +1,500 km/s, zone-2 amplitude 0.3).
+
+| | χ²/N total | 5000-5500 A | zone 1 FWHM | zone 2 FWHM | zone-2 flux fraction (UV / optical) |
+|---|---|---|---|---|---|
+| Two-zone | 1.94 | 2.60 | 1,190 km/s | 5,000 (cap) | 0.40 / 0.64 |
+| One-zone (same continuum) | 1.87 | 2.87 | 1,690 | — | — |
+
+- Slightly better at 5000-5500 A (5240 and 5430 A improved) but **worse in total** even though it contains the
+  one-zone model as a special case: the optimizer did not reach the one-zone solution (local minimum from the
+  cold start).
+- Zone 2 ran to the 5,000 km/s cap and carries 64% of the optical metal flux: a broad smooth component that
+  fills the valleys between blends (an optical pseudo-continuum), the same degeneracy in a new form.
+- Physically the zone split came out opposite to the expectation (optical lines mostly in the broad zone).
+- Mg II flux 781 (lower again); 700 units of metals under Mg II.
+- Next: warm-start from the one-zone solution (zone 1 = one-zone fit, zone 2 small), cap zone 2 lower.
+
+### Result: two-zone, warm start + smooth bounds + staging
+
+Changes: zone widths via sigmoid bounds (zone 1: 300-5,000 km/s; zone 2: between zone 1 and 4,000 km/s);
+warm start from the one-zone fit (zone 2 at 1% amplitude, +1,200 km/s); stage A fits only zone 2, stage B
+fits everything with a gentle learning rate; final loss and gradient norm reported.
+
+| | χ²/N total | 5000-5500 A | zone 1 | zone 2 |
+|---|---|---|---|---|
+| Two-zone, warm start | **1.64** | **1.83** | 1,440 km/s, +116 km/s | 4,000 (cap), +3,000 km/s, 2% amplitude (3% of UV / 6% of optical metal flux) |
+| One-zone (same continuum) | 1.87 | 2.87 | 1,690 km/s | — |
+| Optical-only one-zone | — | 1.63 | 1,430 km/s | — |
+
+- 5000-5500 A is now close to the optical-only quality, and every blend there is matched.
+- **The warm start was not an exact embedding.** Initial χ² was 90,039, not 12,719, because the one-zone fit's
+  Fe III width had run away to about 41,500 km/s (a smooth, continuum-like Fe III component), which the
+  bounded two-zone code read as 3,900 km/s. So the "optimizer problem" check is not clean, and the one-zone
+  fit itself was using a runaway Fe III component.
+- **Zone 2 carries only 2-6% of the metal flux**, sits at the width cap, and is shifted +3,000 km/s (2σ of its
+  prior). The improvement therefore comes mostly from zone 1 settling at about 1,440 km/s (the optical-only
+  width) and from the better optimization, not from a physically meaningful second zone.
+- Stage B gradient norm 18 (not fully converged).
+- Next for a fair test: re-optimize the one-zone model the same way (bounded Fe III width, staged, gentle).
+  If it reaches about the same χ², the second zone is not needed for this object.
+
+### Fair test: one-zone re-optimized the same way (bounded widths, Fe III restarted inside bounds, staged)
+
+| Model (BG92 continuum fixed) | χ²/N total | 5000-5500 A | metal FWHM | Mg II flux / FWHM | metals under Mg II |
+|---|---|---|---|---|---|
+| One-zone, original | 1.87 | 2.87 | 1,690 | 1,063 / 3,580 | 328 |
+| **One-zone, bounded + staged** | **1.70** | **1.99** | 1,570 (Fe III 1,380) | 1,189 / 3,165 | 445 |
+| Two-zone, warm start | 1.64 | 1.83 | 1,440 + 4,000 (2%) | 925 / 3,064 | 608 |
+| BG92 + UV | 2.35 | 2.50 | about 1,180 total | 1,876 / 4,120 | 174 |
+
+- **Most of the improvement came from fixing the optimization and the runaway Fe III width**, not from the second
+  zone: one-zone 1.87 → 1.70 (2.87 → 1.99 at 5000-5500 A).
+- The second zone adds Δχ² ≈ 415 for about 200 extra parameters (formally a gain), but it sits at its width cap,
+  is shifted +3,000 km/s and carries 2-6% of the flux: more likely absorbing something else (red line wings,
+  residual continuum shape) than a physical second Fe II zone. Not adopted for now.
+- Both stage-B fits end with gradient norms 18-37: not fully converged; longer or better-conditioned optimization
+  may help both.
+- Lesson: bound every width smoothly (sigmoid), including Fe III; a runaway width silently becomes continuum.
+
+### Balmer-edge region (3550-3950 A, never fitted): extrapolation of the saved fits
+
+| Fit | χ²/N in window | mean (data - model)/model | what goes wrong |
+|---|---|---|---|
+| One-zone line model (bounded + staged) | 13,115 | -0.087 | spurious 600-unit line at 3908 A (Ti II a2G-z2G 3902/3915 A), bump at 3640 A |
+| Two-zone line model | 92 | -0.019 | spurious features at 3570-3600, 3710 and 3745 A |
+| BG92 + UV | 4.7 | +0.004 | smooth; +3.9% at 3550-3700 A (Balmer pseudo-continuum), -1.6% at 3700-3950 A |
+
+Figure: figures/zoom_balmer_edge.pdf.
+
+- The line model cannot extrapolate into unfitted regions: terms whose lines fall mostly in the masked region are
+  unconstrained (per-term priors N(0, 3) allow factors of e^±9), so a few lines blow up. Same failure as the
+  two-stage Mg II test. Ti II a2G-z2G is the repeat offender.
+- BG92's residual is the expected small blue bump: data above the model just above the Balmer edge, which a
+  high-order Balmer series tied to the Balmer continuum would fill in stage 2.
+- Fix needed before any stage-2 Balmer modeling: tie terms whose flux lies mostly in unfitted regions to their
+  species mean (the window logic), and shrink the Ti II and Cr II term priors.
+
+### Tying unfitted terms + tighter Ti II / Cr II priors: did not fix the extrapolation
+
+- Ties applied: 361 Fe II multiplets, 80 upper terms, 22 lower terms whose baseline flux is mostly outside the fitted
+  pixels. Ti II and Cr II term priors tightened to N(0, 1). Warm start from the bounded one-zone fit.
+- Result: χ²/N 1.81 (worse than 1.70; stage-B gradient norm 196, not converged from the warm start);
+  5000-5500 A 2.37; Balmer-edge window still χ²/N 13,600 with the 3908 A spike at about 620 units.
+- Cause: Ti II upper term z2G (th_up = +6.1) and lower term a2G (th_lo = +4.1) are boosted by about e^10, and the
+  Ti II species amplitude ran to about 0.9 × Fe II (prior wanted 0.05). z2G is not tied because 89% of its
+  *baseline* flux is in the fitted range; but after the boost, its a2G-z2G lines at 3902/3915 A (large gf,
+  E_low = 1.1 eV) dominate. Gaussian priors are too cheap (penalty about 26) compared with the χ² gain from
+  using an obscure term to patch residuals elsewhere.
+- Lesson: per-object term freedom lets the fit boost obscure terms enormously; their other lines then emit
+  strongly where there is no data. Priors alone cannot stop this; it needs hard bounds on term deviations and
+  species amplitudes, or term strengths learned jointly from many objects.
+
+### Per-species components (Fe II, Ti II, Cr II, Fe III) now saved and plotted
+
+Figures: species_full_1zone_vs_bg92.pdf, species_full_2zone_and_tied.pdf, species_zoom_5000_5500.pdf,
+species_zoom_mgii.pdf, species_zoom_balmer_edge.pdf (regenerated from the saved fits, no refitting; full-range
+χ² in these titles includes the never-fitted Balmer-edge pixels).
+
+- **5000-5500 A: Ti II and Cr II carry much of the blend structure.** Ti II alone makes most of the 5190-5210 A
+  feature (about 8 units) and Cr II most of 5240-5340 A (about 7 units; Cr II multiplet 43 is real there, but it
+  should be minor). The excellent optical fit therefore relies partly on the minor species patching Fe II
+  blend shapes, against their amplitude priors (Ti II amplitude 0.9 × Fe II in the tied fit).
+- **Mg II region:** Ti II and Cr II contribute near 2840-2860 A (Cr II UV multiplet near 2836-2860 A) and about
+  10 units at 2940 A (Ti II). Total metals under the Mg II peak are about 7-10 units, versus about 1 for BG92.
+- **Balmer edge:** the 3640 A bump and 3908 A spike are Ti II.
+- Implication: before trusting any fit quality, Ti II and Cr II need hard amplitude bounds (for example
+  ≤ 0.1-0.2 × Fe II), and Fe II-only fits should be compared.
+
+### Balmer edge fitted (two-zone, warm start, Ti II / Cr II capped at 0.2 × Fe II)
+
+Balmer-edge pixels included; high-order Balmer series (H-epsilon to H50, broad H-beta profile, case-B ratios ×
+free factor) joins the fixed Balmer continuum; narrow [O II] 3728, [Ne III] 3869/3968 added.
+
+| | χ²/N total | 5000-5500 A | Balmer window | Ti II / Fe II | Mg II flux / FWHM |
+|---|---|---|---|---|---|
+| Two-zone, Balmer edge fitted | **1.60** | **1.75** | **1.69** | 0.18 (cap 0.2) | 301 / 8,125 (broken) |
+| Two-zone, Balmer edge extrapolated | — | 1.83 | 53 | 0.9 | 925 / 3,064 |
+| BG92 + UV (extrapolated there) | 2.35 | 2.50 | 3.7 | — | 1,876 / 4,120 |
+
+- The Ti II spikes are gone: metal emission in the Balmer window is now a few units (Fe II 4, Ti II 4, Cr II 3),
+  and the window fits as well as the rest of the spectrum. The 5000-5500 A fit held up (slightly better).
+- Ti II still contributes about 4.6 of the about 7 units at 5180-5220 A and sits near its cap: the 5200 A feature
+  still wants something Fe II does not provide.
+- The high-order Balmer factor ran to 6.9 × case B (prior 1 ± factor e): either real (dense, optically thick
+  BLR enhances high-n lines) or absorbing a mismatch; to check.
+- Mg II broke (flux 301, FWHM 8,125 km/s, 735 units of metals under it).
+- Peak memory 4.1 GB (the 88 extra Gaussians under autodiff); still fine one at a time.
+
+## Population sample: bridge slice (0.6 < z < 0.75), plan (2026-11-28)
+
+Source catalog: Wu & Shen (2026), DESI DR1 quasar VAC (arXiv:2610.31416; github QiaoyaWu/desi-dr1-quasar-vac;
+data at ariel.astro.illinois.edu/qsofit/DESI_DR1/). 3.3 GB compressed and the disk is 98% full, so the catalog is
+streamed and filtered (`code/stream_vac.py`), keeping only bridge-slice rows and selected columns.
+
+Cuts: SNR_ALL_MEDIAN ≥ 15; BAL_FLAG = 0; FRAC_HOST_5100 < 0.2; Galactic E(B-V) < 0.08; intrinsic reddening:
+α_ν from host-subtracted L3000 and L5100, drop objects more than 0.3 redder than the blue peak of the distribution
+(about E(B-V) < 0.1 for SMC dust), cross-checked with the 2500-3000 A slope and the PyQSOFit power-law slope;
+one spectrum per TARGETID (highest S/N).
+
+EV1 grid: R_FeII = EW(Fe II 4434-4684) / EW(broad H-beta) in [0, 0.5, 1, 1.5, 2.5] × broad H-beta FWHM in
+[1000, 2000, 3500, 5000, 8000] km/s; 3 highest-S/N objects per cell (40-48 objects).
+
+Per object: BG92 + UV fit (continuum), then the line model (Balmer edge fitted, Ti II / Cr II capped, edge ties,
+bounded widths) started from the reference object's term strengths with staged release; consistency of term
+strengths across objects is the test. Fix first: cap narrow Mg II at about 30% of broad Mg II.
+
+### Bridge sample selected (`data/bridge_sample.fits`, log in `data/bridge_selection_log.txt`, figure `figures/bridge_selection.pdf`)
+
+- 53,888 spectra / 51,410 objects at 0.6 < z < 0.75 → valid measurements 29,373 → S/N ≥ 15: 2,627 → Galactic
+  E(B-V) < 0.08: 2,398 → not reddened: 1,579 → 46 selected (3 per EV1 cell, one corner cell has 1).
+- BAL_FLAG is -1 (not evaluated) for every object here (BALs are classified from C IV, z > 1.5); Mg II troughs
+  (LoBALs) must be screened from the spectra. FRAC_HOST_5100 is -1 where no host decomposition was done.
+- Reddening: α_ν(3000-5100) has a blue peak at +0.23 and a clear red tail; cut at -0.07 (peak - 0.3, about
+  E(B-V) < 0.1 for SMC dust). UV-optical curvature check: α_ν(2500-3000) - α_ν(3000-5100) has median -0.55 and
+  robust σ 0.26; keep within 2.5σ. The PyQSOFit power-law slope is not used: it is degenerate with the
+  polynomial in their continuum model (passes only 18%).
+- S/N of the selected objects: 19-80.
