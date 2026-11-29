@@ -460,3 +460,19 @@ Caveats to carry forward:
   continuum velocity so it joins the edge; one implementation for photometric and spectral paths (grid + FFT);
   test that AGN + host emission over 3646-4000 A is not double counted on a simulated spectrum.
 - PR must include before/after plots of the fit on a real DESI spectrum with a strong small blue bump.
+
+### Spectral-space NMF preview (41 first-sample run-5 fits, render FWHM 1500 km/s, `code/nmf_spectral.py`)
+
+| K | in-sample relative error | 5-fold CV median |
+|---|---|---|
+| 1 | 0.513 | 0.479 |
+| 2 | 0.427 | 0.425 |
+| 3 | 0.390 | 0.415 |
+| 4 | 0.364 | 0.407 |
+| 5 | 0.344 | 0.397 |
+| 6 | 0.326 | 0.389 |
+
+- Biggest gain from K = 1 to 2; slow steady gains after, no clear knee. CV error stays near 0.4: much of the
+  object-to-object scatter in the fitted metal spectra is not captured by a few shared components (likely
+  per-object fit noise/degeneracy plus real diversity). Decisive test is still template-mode refits in data space
+  (χ² vs the full fits and BG92 as K grows), on the larger sample. Bases saved as data/nmf_basis_K{1..6}.npz.
