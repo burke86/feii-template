@@ -71,6 +71,11 @@ inside = ((grid > lr[0]) & (grid < lr[0] + 150.0)) | ((grid < lr[1]) & (grid > l
 w_comp = float(np.sum(mean_learned[inside]) / max(np.sum(comp[inside]), 1e-300))
 basis = np.vstack([learned, comp_piece])
 mean_weights = np.append(mean_w, w_comp)
+# Put each component at its typical amplitude, so every mean weight is 1 and jaxsedfit's
+# N(0, 1) prior on the shape logits lets each component vary by about a factor e around an
+# equal share (with very unequal mean weights the prior would pin the small components).
+basis = basis * mean_weights[:, None]
+mean_weights = np.ones_like(mean_weights)
 total = mean_weights @ basis
 band = (grid > FEII_OPTICAL_BAND_A[0]) & (grid < FEII_OPTICAL_BAND_A[1])
 scale = FEII_OPTICAL_BAND_MEAN / np.mean(total[band])
