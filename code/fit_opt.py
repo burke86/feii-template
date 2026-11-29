@@ -190,6 +190,17 @@ if mode == "line":
     def inten_dbg(p):
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         return sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(th_up_eff[uidx] + th_lo_eff[lidx] + fe_mask * m_mult[midx] * p["theta"][midx])
+    MINOR_FLUX_CAP = float(os.environ.get("MINOR_FLUX_CAP", "0"))  # Ti II, Cr II rendered flux <= cap x Fe II (2250-5850 A)
+    in_fit_range = jnp.asarray(((lwave > 2250) & (lwave < 5850)).astype(float))
+    def minor_flux_cap(inten):
+        if MINOR_FLUX_CAP <= 0: return inten
+        f_fe = jnp.sum(inten * fe_mask * in_fit_range)
+        out_ = inten
+        for s_ in ("TiII", "CrII"):
+            ms_ = jnp.asarray((spec_np == s_).astype(float)); ratio = jnp.sum(inten * ms_ * in_fit_range) / jnp.maximum(f_fe, 1e-300)
+            fac = (1.0 + (ratio / MINOR_FLUX_CAP) ** 4) ** -0.25  # about 1 well below the cap, about cap/ratio above it
+            out_ = out_ * (1.0 - ms_ + ms_ * fac)
+        return out_
     def inten_render(p):  # per-line intensities exactly as rendered by the one-zone model (window rules applied)
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         up_l, lo_l, th_m = th_up_eff[uidx], th_lo_eff[lidx], fe_mask * m_mult[midx] * p["theta"][midx]
@@ -198,7 +209,7 @@ if mode == "line":
             up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
             lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
             th_m = th_m * (1 - in_mgwin)
-        return sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)
+        return minor_flux_cap(sp_amp(p)[sidx] * base0 / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)) * FILT['v']
     def metals_grid(p):
         th_up_eff, th_lo_eff = tied(p["th_up"], m_up, up_sp), tied(p["th_lo"], m_lo, lo_sp)
         if ESCAPE:
@@ -213,7 +224,7 @@ if mode == "line":
                 up_l = (1 - pred) * up_l + pred * species_mean(th_up_eff, up_sp)[sidx]
                 lo_l = (1 - pred) * lo_l + pred * species_mean(th_lo_eff, lo_sp)[sidx]
                 th_m = th_m * (1 - in_mgwin)
-            inten = sp_amp(p)[sidx] * base0 * FILT['v'] / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)
+            inten = minor_flux_cap(sp_amp(p)[sidx] * base0 / norm_sj[sidx] * jnp.exp(up_l + lo_l + th_m)) * FILT['v']
         if FIXW_OPT:  # optical lines (> 3500 A): own shift, width fixed from the optical-only fit; UV lines: free width
             main = broaden(deposit(lw, inten * (1 - is_fe3) * (1 - is_opt), p["v_fe"]), jnp.exp(p["log_fwhm_fe"])) \
                 + broaden(deposit(lw, inten * (1 - is_fe3) * is_opt, p["v_fe_opt"]), FIXW_OPT)
@@ -388,7 +399,9 @@ def _remap_terms(src):
     return out_
 INIT_FROM = os.environ.get("INIT_FROM")
 if EVAL_ONLY:
-    _ep = _remap_terms(pickle.load(open(f"{D}/data/fitopt_{EVAL_ONLY}.pkl", "rb"))["params"])
+    _src_eval = pickle.load(open(f"{D}/data/fitopt_{EVAL_ONLY}.pkl", "rb")); _ep = _remap_terms(_src_eval["params"])
+    if mode == "line" and "masks" in _src_eval and len(_src_eval["masks"]["m_mult"]) == len(mnames):  # reproduce the fit's tying
+        m_mult, m_up, m_lo = (jnp.asarray(_src_eval["masks"][k_]) for k_ in ("m_mult", "m_up", "m_lo"))
     for k_, v in _ep.items():
         if k_ in p0 and np.shape(p0[k_]) == np.shape(v): p0[k_] = jnp.asarray(v)
     INIT_FROM = None
@@ -447,6 +460,9 @@ _ib_, _ig_ = list(BROAD).index("Hb"), list(BROAD).index("Hg")
 print(f"  broad H-gamma / H-beta flux ratio: {float(jnp.sum(jnp.exp(p['log_fb'][_ig_])) / jnp.sum(jnp.exp(p['log_fb'][_ib_]))):.3f}")
 if MG_HBSHAPE: print(f"  Mg II with H-beta shape: width scale {float(jnp.exp(p['mg_log_scale'])):.2f}, offset {float(p['v_mg']):.0f} km/s, broad flux {float(mg_broad_flux(p)):.0f}")
 print(f"  broad Mg II / H-beta second-moment FWHM: {float(mg_fwhm_eff(p)):.0f} / {float(hb_fwhm_eff(p)):.0f} km/s")
+if mode == "line" and ZONES == 1:
+    _ir = np.asarray(inten_render(p)) * np.asarray(in_fit_range); _fe = _ir[np.asarray(fe_mask) > 0].sum()
+    print("  rendered flux / Fe II (2250-5850 A):", {s_: round(float(_ir[spec_np == s_].sum() / _fe), 3) for s_ in ("TiII", "CrII", "FeIII")})
 if mode == "line": print("  species amplitudes / Fe II:", {s_: round(float(sp_amp(p)[i_] / sp_amp(p)[IFE]), 3) for i_, s_ in enumerate(snames)})
 # Mg II diagnostics on a fine grid: total flux and broad FWHM
 wf = jnp.linspace(2650.0, 2950.0, 6001) if LO < 2700 else jnp.linspace(4700.0, 5000.0, 6001); mgb = np.asarray(mgii_broad(p, wf)); wf = np.asarray(wf)
@@ -491,6 +507,7 @@ out = dict(w=w_np, y=y_np, sig=np.asarray(sig), model=np.asarray(mod), pl=np.asa
 out.update(species_parts)
 if mode == "line":
     out["mnames"], out["unames"], out["lnames"] = mnames, unames, lnames
+    out["masks"] = dict(m_mult=np.asarray(m_mult), m_up=np.asarray(m_up), m_lo=np.asarray(m_lo))
     out["line_keys"] = LINE_KEYS_ALL; out["line_flux_free"] = np.asarray(inten_dbg(p))
     out["line_flux"] = np.asarray(inten_render(p)) if ZONES == 1 else out["line_flux_free"]
 pickle.dump(out, open(f"{D}/data/fitopt_{tag}.pkl", "wb"))
