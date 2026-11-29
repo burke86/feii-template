@@ -307,6 +307,7 @@ if CONT_FROM:
     CONT_FIXED = {k_: jnp.asarray(_cf[k_]) for k_ in CONT_KEYS}
     print("continuum fixed from", CONT_FROM, {k_: float(v) for k_, v in CONT_FIXED.items()})
 p0["log_ho"] = jnp.asarray(0.0); p0["log_fn_extra"] = jnp.full(3, jnp.log(10.0))
+SP_ANCHOR = None  # set after the warm start when SP_ANCHOR=1
 MGHB_PRIOR = os.environ.get("MGHB_PRIOR", "0") == "1"
 HGHB_PRIOR = os.environ.get("HGHB_PRIOR", "0") == "1"
 def _moment_fwhm(f, mu, sd):
@@ -326,6 +327,7 @@ def loss(p):
     r = 0.5 * jnp.sum(WT * ((y - model(p)) / sig) ** 2) + metal_prior(p)
     if SLOPE_PRIOR: r += 0.5 * ((p["alpha"] + 1.5) / 0.5) ** 2
     if BALMER_FIT: r += 0.5 * (p["log_ho"] / 0.7) ** 2
+    if SP_ANCHOR is not None: r += 0.5 * jnp.sum(((p["log_sp"] - SP_ANCHOR) / 3.0) ** 2)  # keep species amplitudes out of the zero-gradient region
     if MGHB_PRIOR: r += 0.5 * ((jnp.log(mg_fwhm_eff(p)) - jnp.log(hb_fwhm_eff(p))) / 0.3) ** 2
     if HGHB_PRIOR:  # broad H-gamma / H-beta flux ratio ~ 0.35 within a factor of about 1.5
         _ib, _ig = list(BROAD).index("Hb"), list(BROAD).index("Hg")
@@ -393,6 +395,7 @@ if INIT_FROM:
     print(f"warm start from {INIT_FROM}: initial loss {float(loss(p0)):.1f}, initial chi2 {float(jnp.sum(((y - model(_pc)) / sig) ** 2)):.0f}")
     _ref = pickle.load(open(f"{D}/data/fitopt_{INIT_FROM}.pkl", "rb"))
     print(f"  (reference fit {INIT_FROM}: chi2 {_ref['chi2']:.0f})")
+SP_ANCHOR = jnp.asarray(p0["log_sp"]) if (mode == "line" and os.environ.get("SP_ANCHOR") == "1") else None
 if mode == "line" and os.environ.get("FAST_PARAMS") == "1" and INIT_FROM:
     _fl = np.asarray(inten_dbg(p0)); _thr = float(os.environ.get("FAST_THR", "1e-3"))
     _fe = is_fe & (_fl > 0)
