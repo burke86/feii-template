@@ -12,7 +12,8 @@
 #   TIE            metal width tie to broad H-beta (0.75; 0 disables)
 # Each step skips what is already done, so the script can be stopped and restarted.
 # Output: training/learn_<slice>/ (fits + summary.jsonl), training/basis/feii_basis_K<K>.npz,
-# validation/kselect/ (summary_table.txt and figures per K). Log: training/run_training.log.
+# validation/kselect/ (summary_table.txt and figures per K), and all of it in one file,
+# training/training_results.h5. Log: training/run_training.log.
 set -e
 cd "$(dirname "$0")/.."
 export XLA_FLAGS="${XLA_FLAGS:---xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2}"
@@ -31,4 +32,6 @@ say "spectral bases"
 feii-basis --k $KS >> $LOG 2>&1
 say "K selection in jaxsedfit"
 feii-kselect --k $KS >> $LOG 2>&1
-say "done; see validation/kselect/summary_table.txt"
+say "export"
+feii-export >> $LOG 2>&1
+say "done; send training/training_results.h5 and training/run_training.log"

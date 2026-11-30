@@ -68,7 +68,7 @@ def test_spectral_basis_recovers_a_low_rank_set(tmp_path):
         pickle.dump(dict(line_keys=keys, line_flux=flux, wave_rest=np.linspace(*cov, 100), object_id=f"o{i}"),
                     open(path, "wb"))
         files.append(str(path))
-    info = T.build_spectral_basis(files, 2, tmp_path / "basis.npz", iters=300, restarts=1)
+    info = T.build_spectral_basis(files, 2, tmp_path / "basis.npz", iters=300, restarts=1, min_coverage=6)
     assert info["relative_error"] < 0.05  # two true components
     d = np.load(tmp_path / "basis.npz")
     assert d["basis"].shape[0] == 2 and np.all(d["basis"] >= 0) and np.all(d["mean_weights"] == 1.0)
@@ -86,9 +86,47 @@ def test_spectral_basis_is_zero_outside_the_learned_range(tmp_path):
         pickle.dump(dict(line_keys=keys, line_flux=rng.random(len(keys)), wave_rest=np.linspace(2500.0, 5500.0, 50),
                          object_id=f"o{i}"), open(path, "wb"))
         files.append(str(path))
-    T.build_spectral_basis(files, 2, tmp_path / "b.npz", iters=50, restarts=1)
+    T.build_spectral_basis(files, 2, tmp_path / "b.npz", iters=50, restarts=1, min_coverage=3)
     d = np.load(tmp_path / "b.npz")
     lo, hi = d["learned_range"]
     outside = (d["wave"] < lo) | (d["wave"] > hi)
     assert np.all(d["basis"][:, outside] == 0.0)
     assert "composite" not in str(d["provenance"]).split("(no template)")[0].lower()
+
+
+def test_export_writes_one_file_and_reads_back(tmp_path):
+    """feii-export puts every slice's fits, the bases and the K selection table into one HDF5 file."""
+    import json
+    import pickle
+
+    pytest.importorskip("h5py")
+    from feii_template.export import export_training, load_fit
+
+    rng = np.random.default_rng(0)
+    w = np.linspace(2000.0, 3000.0, 50)
+    root = tmp_path / "training"
+    for sl, objs in (("sliceC", ["b1", "b2"]), ("sliceD", ["b3"])):
+        (root / f"learn_{sl}").mkdir(parents=True)
+        for o in objs:
+            d = dict(object_id=o, z=1.0, wave_rest=w, flux=rng.random(50), err=np.ones(50), chi2=100.0, n=50,
+                     parts={"fe": rng.random(50), "total": rng.random(50)}, line_flux=rng.random(4),
+                     line_keys=np.array(["a", "b", "c", "d"]),
+                     feii_params={"log_amp": 1.0, "theta": rng.random(3)}, line_params={"log_fwhm_b": np.ones(2)},
+                     values={"custom/x": rng.random(2)}, logs={"width": {"metal_fwhm_kms": 2000.0}},
+                     pass1={"chi2": 200.0, "n": 50, "parts": {"feii_builtin": rng.random(50)}})
+            pickle.dump(d, open(root / f"learn_{sl}" / f"fit_{o}.pkl", "wb"))
+    json.dump({"sliceC_train": ["b1"], "sliceC_held_out": ["b2"]}, open(root / "split.json", "w"))
+    (root / "basis").mkdir()
+    np.savez(root / "basis" / "feii_basis_K3.npz", wave=w, basis=np.ones((4, 50)), provenance=np.array("test"))
+    (tmp_path / "ks").mkdir()
+    (tmp_path / "ks" / "summary_table.txt").write_text("table")
+    out = export_training(root, kselect_dir=tmp_path / "ks")
+    assert out == root / "training_results.h5"
+    r = load_fit(out, "sliceC", "b2")
+    assert r["role"] == "held_out" and r["chi2_n"] == pytest.approx(2.0) and r["pass1_chi2_n"] == pytest.approx(4.0)
+    assert r["metals"].dtype == np.float32 and r["metals"].shape == (50,)
+    assert "custom/x" in r["values"] and list(r["line_keys"]) == ["a", "b", "c", "d"]
+    import h5py
+
+    with h5py.File(out) as h:
+        assert h.attrs["n_objects"] == 3 and "K3" in h["basis"] and "summary_table" in h["kselect"]

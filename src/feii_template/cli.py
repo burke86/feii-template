@@ -203,10 +203,21 @@ def kselect_main(argv=None):
     kselect(a.k, root=a.root, spectra=a.spectra, out=a.out, extra=extra)
 
 
+def export_main(argv=None):
+    from .export import export_training
+
+    ap = argparse.ArgumentParser(description="All training results (fits of every slice, bases, K selection) in one HDF5 file.")
+    ap.add_argument("--root", default="training", help="training directory (default: training)")
+    ap.add_argument("--out", help="output file (default: <root>/training_results.h5)")
+    ap.add_argument("--kselect", default="validation/kselect", help="K selection directory (default: validation/kselect)")
+    a = ap.parse_args(argv)
+    export_training(a.root, a.out, kselect_dir=a.kselect)
+
+
 COMMANDS = {
     "build-linelist": build_linelist_main, "stream-vac": stream_vac_main, "select": select_main, "fetch": fetch_main,
     "fit": fit_main, "fit-batch": fit_batch_main, "nmf": nmf_main, "compare": compare_main,
-    "train": train_main, "basis": basis_main, "kselect": kselect_main,
+    "train": train_main, "basis": basis_main, "kselect": kselect_main, "export": export_main,
 }
 
 

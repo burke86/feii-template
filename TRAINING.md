@@ -97,6 +97,7 @@ in step 1 but never enter the basis.
 | `training/basis/feii_basis_K<K>.npz` | basis for jaxsedfit: `wave`, `basis` (K + 1, n), `mean_weights`, `learned_range`, `provenance` |
 | `validation/kselect/summary_table.txt` | chi2/N per held-out object: composite and each K, overall and in the UV Fe II (2200-3500 Å), Balmer-edge (3550-3950 Å) and optical Fe II (4400-5500 Å) windows |
 | `validation/kselect/K<K>/figures/<object>.pdf` | data, both models, both Fe II components and both residuals |
+| `training/training_results.h5` | everything above except the figures, in one file (`feii-export`; layout in `src/feii_template/export.py`) |
 
 **What to check.**
 
@@ -145,9 +146,15 @@ cfg.agn.feii_template = FeIITemplate(name="desi_nmf", wave=B["wave"], basis=B["b
 
 ## 7. Sending results back
 
-Please send the whole `training/` directory (including every `learn_<slice>/fit_<object>.pkl`, not only the summaries),
-`validation/kselect/`, and `training/run_training.log`. The fit pickles are what we need to check the window
-predictions object by object.
+`tools/run_training.sh` ends with `feii-export`, which writes every learning fit of every slice (all fitted
+parameters, chi2, and the metal spectrum and total model on the rest-frame pixels), the bases and the K-selection
+table into one file, `training/training_results.h5` (a few tens of MB). Please send two files:
+
+- `training/training_results.h5`
+- `training/run_training.log`
+
+If the run stopped early, run `feii-export` by hand first. Keep the fit pickles in `training/learn_*/` until we have
+checked the results, in case we need one.
 
 ## 8. Round 2 changes (2026-11-30)
 

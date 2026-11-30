@@ -14,6 +14,7 @@ dependencies = [
   "astropy",
   "matplotlib",
   "pyyaml",
+  "h5py",
   "jax==0.12.1",
   "jaxlib==0.12.1",
   "numpyro==0.22.0",
@@ -37,6 +38,7 @@ feii-compare = "feii_template.cli:compare_main"
 feii-train = "feii_template.cli:train_main"
 feii-basis = "feii_template.cli:basis_main"
 feii-kselect = "feii_template.cli:kselect_main"
+feii-export = "feii_template.cli:export_main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
