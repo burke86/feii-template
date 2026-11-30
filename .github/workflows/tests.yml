@@ -19,7 +19,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]"
           # jaxsedfit with the Fe II basis option (the branch TRAINING.md installs)
-          pip install "jaxsedfit @ git+https://github.com/burke86/jaxsedfit.git@agent/feii-basis"
+          pip install --force-reinstall --no-deps "jaxsedfit @ git+https://github.com/burke86/jaxsedfit.git@agent/feii-basis"
       - name: Test
         env:
           JAX_PLATFORMS: cpu

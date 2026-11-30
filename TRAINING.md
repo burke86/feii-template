@@ -19,7 +19,7 @@ python3.12 -m venv ~/venvs/feii && source ~/venvs/feii/bin/activate
 git clone -b agent/jaxsedfit-package https://github.com/burke86/feii-template.git && cd feii-template
 pip install -e ".[desi,test]"
 # jaxsedfit with the Fe II basis option (branch agent/feii-basis), installed over the version pip pulled in:
-pip install "jaxsedfit @ git+https://github.com/burke86/jaxsedfit.git@agent/feii-basis"
+pip install --force-reinstall --no-deps "jaxsedfit @ git+https://github.com/burke86/jaxsedfit.git@agent/feii-basis"
 # DSPS SSP library for jaxsedfit's host-galaxy model (about 60 MB):
 curl -L -o tempdata.h5 https://portal.nersc.gov/project/hacc/aphearin/DSPS_data/ssp_data_continuum_fsps_v3.2_lgmet_age.h5
 ```
