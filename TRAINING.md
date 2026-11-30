@@ -163,3 +163,34 @@ flux. Round 2 changes: metal lines under strong lines are predicted (no gradient
 lines get +-10,000 km/s windows, term deviations are bounded, Ni II is in the line list, slice D starts at 1230 Å,
 and jaxsedfit's line table has broad Al II 1671 with broad He II 1640 untied from broad O III] 1663. The running log
 of decisions and results is `NOTES.md` in the prototype repository (`main` branch).
+
+## 9. Round 2 results and open issues (2026-11-30)
+
+The round 2 run (feii-template f54041a, jaxsedfit 2c58f9d) fixed the round 1 far-UV blow-up. Its bases are in use for
+test fits over about 2000-4000 Å only, with the issues below still open. Figures of the bases and the learning fits
+against jaxsedfit's composite come from `tools/plot_basis_vs_composite.py <run dir> [--ref <round 1 run dir>]`.
+
+- **Optical Fe II is suppressed by the species-mean window rule.** In the bridge and slice B, the windows at H-delta,
+  H-gamma, He II 4686 and H-beta hold most of the strong optical Fe II (multiplets 37, 38 and 42). The species-mean
+  rule predicts those lines from the mean term deviation of all Fe II terms (up + lo about -2 to -3.5). The optical
+  lines come from low-lying levels whose own terms sit far above that mean. Evaluated on the round 2 parameters, the
+  predicted window Fe II is about 2e-4 of the own-term value in most bridge objects and 0.002-0.01 in slice B. Under
+  the Mg II window the factor is 0.05-0.4. The learned metals are therefore near zero at about 3800-4450 Å and
+  4650-4950 Å, and the basis carries about a third of the composite's 4434-4684 Å Fe II. In K selection no basis beats
+  the composite at 4400-5500 Å (2-5 of 20 objects, median chi2/N 1.35-1.48 x the composite). With
+  `window_terms="hybrid"` every optical window line keeps its own terms (hybrid equals own for all bridge and slice B
+  objects), so hybrid is the candidate fix. It needs a refit of a bridge object and a slice D object before round 3.
+- **The basis normalization is biased.** jaxsedfit scales a basis to the composite's mean over 4434-4684 Å, the band
+  the suppression hits. With these bases the fitted Fe II amplitude and any optical-to-UV Fe II ratio are biased.
+- **Spikes at the edges of the wide UV windows.** Components peak at 1333-1353, 1448-1457, 1497 and 1841-1843 Å, the
+  edges of the +-10,000 km/s Si IV, C IV and C III] windows, with peaks up to 1e5-1e6 times the normalization-band
+  value. Metal lines just outside the windows still absorb the broad-line wings. In K = 4, components 1-3 are almost
+  pure far-UV. Candidate fixes are masking about +-1000 km/s outside each wide window in the basis fit
+  (`line_mask_kms`) or tapering the window edges. Do not trust the basis below about 1600 Å.
+- **Mg II wings.** The learned Fe II at about 2850-2900 Å is below the composite (broad Mg II takes the wing flux, see
+  NOTES.md). Deferred until more objects are fitted.
+- **The end-to-end test cannot catch window-rule bugs.** `tests/test_fit.py::test_tiny_end_to_end_fit` makes its
+  synthetic truth with the same window rule as the fit. A test should compare the default-rule window Fe II with the
+  own-term window Fe II for reference parameters on the bridge line list.
+- **Slice A.** Three objects have pass 1 chi2/N of 30-60 and almost no composite Fe II. 16 of 36 slice A fits have
+  chi2/N > 3.5 (missing host decomposition, as in round 1).
