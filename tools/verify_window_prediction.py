@@ -39,13 +39,14 @@ def window_ratio(w, fe, lam, inner=3000.0, outer=(5000.0, 9000.0)):
 
 rows = {}
 VARIANTS = (("fitted_in_windows", False, False), ("predicted_in_windows", True, False),
-            ("predicted_species_mean", True, True), ("predicted_v2", True, False), ("predicted_v3", True, False), ("predicted_v4", True, False))
+            ("predicted_species_mean", True, True), ("predicted_v2", True, False), ("predicted_v3", True, False), ("predicted_v4", True, False), ("predicted_v5", True, False))
 # predicted_v2: strong-line windows only, slice D from 1230 A, Ni II in the line list, and jaxsedfit's
 # line table with broad Al II 1671 and broad He II untied from broad O III] (run with that jaxsedfit).
 # predicted_v3: as v2, but every window line (all species, all windows, Mg II too) keeps its own terms and
 # Fe II multiplet deviation; only the stop-gradient acts in the windows. (Run with window_own_term_min_frac=0.)
 # predicted_v4: as v3, but terms with < 50% of their line strength outside the windows take the species mean
 # (window_terms="hybrid"), +-10,000 km/s windows for the broad UV lines, and term_bound=3.
+# predicted_v5: the package defaults of round 2 (window_terms="species_mean" in every window, Mg II included).
 # A label's fit is only computed when its pickle is missing; each label records the code of the run that made it.
 for label, predict, fe_all in VARIANTS:
     path = out / f"fit_{args.object}_{label}.pkl"
@@ -72,7 +73,7 @@ from feii_template.plotting import use_style
 
 use_style()
 fig, ax = plt.subplots(2, 1, figsize=(12, 7), sharex=True, gridspec_kw=dict(height_ratios=[2, 1.2]))
-for label, color in (("predicted_v2", "#2b6cb0"), ("predicted_v4", "#c53030")):
+for label, color in (("predicted_v4", "#2b6cb0"), ("predicted_v5", "#c53030")):
     d = pickle.load(open(out / f"fit_{args.object}_{label}.pkl", "rb"))
     w = d["wave_rest"]
     ax[0].plot(w, d["parts"]["fe"], color=color, lw=1.0,
