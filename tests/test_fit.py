@@ -76,10 +76,14 @@ def _synthetic(z=0.3, snr=40.0, seed=1):
     ll = LineList.load("pruned")
     comp = make_feii_component("learn", linelist=ll)
     p = {k: v for k, v in reference_params(ll).items() if k != "masks"}
-    p["log_amp"] = np.log(3000.0)
     md = comp.metadata
-    fe = np.asarray(M.render(jnp.asarray(wr), p, md))  # package F units
     cont = 60.0 * (wr / 5000.0) ** -1.5
+    # Metals at 15% of the continuum over 4400-5400 A, whatever the model's normalization.
+    p["log_amp"] = 0.0
+    fe1 = np.asarray(M.render(jnp.asarray(wr), p, md))
+    k = (wr > 4400) & (wr < 5400)
+    p["log_amp"] = float(np.log(0.15 * cont[k].mean() / fe1[k].mean()))
+    fe = np.asarray(M.render(jnp.asarray(wr), p, md))  # package F units
     sd = 3000.0 / 2.3548 / C_KMS * 4862.68
     hb = 2500.0 * np.exp(-0.5 * ((wr - 4862.68) / sd) ** 2) / (np.sqrt(2 * np.pi) * sd)
     F = cont + fe + hb  # F = (1 + z)^2 f_lambda,obs
