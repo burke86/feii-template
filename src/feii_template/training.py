@@ -185,17 +185,77 @@ def training_fits(root: str | Path = "training", *, label: str = "learn", chi2_m
     return files
 
 
+# Strong emission lines (rest Å, vacuum) excluded from the basis fit: within ``line_mask_kms`` of
+# these, the learning fits' metal model can absorb line flux, and the components would carry it.
+STRONG_LINES_REST = {
+    "Lya": 1215.67, "NV": 1240.14, "SiIV": 1396.75, "OIV]": 1402.06, "CIV": 1549.06, "HeII1640": 1640.42,
+    "AlIII": 1857.40, "SiIII]": 1892.03, "CIII]": 1908.73, "MgII": 2798.75, "Hg": 4341.68, "Hb": 4862.68,
+    "[OIII]": 5008.24, "Ha": 6564.61, "OI8446": 8446.36, "CaT8498": 8500.36, "CaT8542": 8544.44, "CaT8662": 8664.52,
+}
+
+
+def strong_line_mask(grid, kms: float = 3000.0) -> np.ndarray:
+    """True on grid pixels within ``kms`` of a strong emission line (:data:`STRONG_LINES_REST`)."""
+    grid = np.asarray(grid, dtype=float)
+    near = np.zeros(grid.shape, dtype=bool)
+    for lam in STRONG_LINES_REST.values():
+        near |= np.abs(grid / lam - 1.0) < kms / C_KMS
+    return near
+
+
+def _bridge_masked(h, masked):
+    """Replace ``h`` on each contiguous masked run by a straight line between the run's neighbors."""
+    h = np.array(h, dtype=float)
+    idx = np.flatnonzero(masked)
+    if idx.size == 0:
+        return h
+    runs = np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1)
+    n = h.size
+    for run in runs:
+        lo, hi = run[0] - 1, run[-1] + 1
+        left = h[lo] if lo >= 0 else (h[hi] if hi < n else 0.0)
+        right = h[hi] if hi < n else left
+        h[run] = np.linspace(left, right, run.size + 2)[1:-1]
+    return h
+
+
+def basis_report(path: str | Path) -> str:
+    """Per-component summary of a basis file: flux range, peak and nearest strong line, band means."""
+    d = np.load(path, allow_pickle=True)
+    g, b = np.asarray(d["wave"], float), np.asarray(d["basis"], float)
+    dl = np.gradient(g)
+    total = b.sum(0)
+    bands = ((1200, 2000), (2200, 3000), (4434, 4684), (6000, 8800))
+    lines = [f"{Path(path).name}: K={b.shape[0]}, learned range {float(d['learned_range'][0]):.0f}-"
+             f"{float(d['learned_range'][1]):.0f} A | summed basis mean "
+             + " | ".join(f"{lo}-{hi} {np.mean(total[(g > lo) & (g < hi)]):.3g}" for lo, hi in bands)]
+    names = np.array(list(STRONG_LINES_REST)); waves = np.array(list(STRONG_LINES_REST.values()))
+    for i, row in enumerate(b):
+        c = np.cumsum(row * dl); c /= max(c[-1], 1e-300)
+        lo, hi = g[np.searchsorted(c, 0.05)], g[min(np.searchsorted(c, 0.95), g.size - 1)]
+        pk = g[np.argmax(row)]
+        near = names[np.argmin(np.abs(waves - pk))]
+        band = np.mean(row[(g > 4434) & (g < 4684)])
+        lines.append(f"  comp {i + 1}: 5-95% flux {lo:.0f}-{hi:.0f} A, peak {row.max():.3g} at {pk:.0f} A "
+                     f"(nearest strong line {near}), peak / band mean {row.max() / max(band, 1e-300):.3g}")
+    return "\n".join(lines)
+
+
 def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, species: Iterable[str] = METAL_SPECIES,
                          fwhm: float = 900.0, dv: float = 25.0, iters: int = 3000, restarts: int = 3,
-                         seed: int = 2) -> dict:
+                         seed: int = 2, line_mask_kms: float = 0.0) -> dict:
     """Masked NMF of the fits' rendered metal spectra into K basis spectra for jaxsedfit.
 
     Each fit's line intensities (window rules applied) of ``species`` are rendered at FWHM
     ``fwhm`` on a log-wavelength grid over 1150-9300 Å, masked outside its rest coverage
     (less 3000 km/s per end) and normalized by its Fe II flux in 2250-5100 Å. NMF
-    (V ~ W H, weights = coverage masks) gives K spectra. No template enters: outside the
+    (V ~ W H, weights = coverage masks) gives K spectra. With ``line_mask_kms`` > 0 (off by
+    default), pixels that close to a strong emission line (:data:`STRONG_LINES_REST`) are left
+    out of the fit and bridged linearly; with ``predict_in_windows`` learning fits the metal
+    emission under the lines is already a prediction, so no mask is needed. No template enters: outside the
     learned range the basis is zero, reached by a 100 Å cosine taper inside each edge. Every
-    component is scaled to its typical amplitude, so all mean weights are 1, and the summed
+    component is scaled to its typical amplitude among the objects that use it, so all mean
+    weights are 1, and the summed
     basis follows jaxsedfit's Fe II amplitude convention (mean FEII_OPTICAL_BAND_MEAN over
     FEII_OPTICAL_BAND_A).
     Writes ``out`` (keys ``wave``, ``basis``, ``mean_weights``, ``component_names``,
@@ -211,6 +271,8 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
     R, grid = nmf.render_operator(kw, fwhm, dv=dv, lo=1150.0, hi=9300.0)
     V = np.asarray((R.T @ X.T).T) / (grid * (dv / C_KMS))  # line flux per pixel -> flux density
     M = np.array([(grid > lo) & (grid < hi) for lo, hi in cov], dtype=float)
+    line_masked = strong_line_mask(grid, line_mask_kms) if line_mask_kms else np.zeros(grid.size, dtype=bool)
+    M = M * ~line_masked  # strong-line windows never shape the components
     MV = M * V
     rng = np.random.default_rng(seed)
     best = None
@@ -227,10 +289,15 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
     lr = (float(cov[:, 0].min()), float(cov[:, 1].max()))
     # No template enters the basis: zero outside the learned range, 100 A cosine taper inside each edge.
     taper = np.clip(np.minimum(grid - lr[0], lr[1] - grid) / 100.0, 0.0, 1.0)
+    # Under the strong lines the basis is bridged linearly from the window edges (smooth Fe II there).
+    H = np.array([_bridge_masked(h, line_masked) for h in H])
     H = H * (0.5 - 0.5 * np.cos(np.pi * taper))
     scale_h = np.maximum(H.sum(1, keepdims=True), 1e-300)
     H, W = H / scale_h, W * scale_h.T
-    basis = H * np.median(W, axis=0)[:, None]
+    # Typical amplitude of each component among the objects that use it (W above 5% of its maximum), so
+    # a component carried by a few objects (one redshift slice) is not inflated or shrunk by the others.
+    typical = np.array([np.median(w[w > 0.05 * w.max()]) if w.max() > 0 else 0.0 for w in W.T])
+    basis = H * typical[:, None]
     mean_weights = np.ones(basis.shape[0])
     band = (grid > FEII_OPTICAL_BAND_A[0]) & (grid < FEII_OPTICAL_BAND_A[1])
     basis *= FEII_OPTICAL_BAND_MEAN / np.mean(basis.sum(0)[band])
@@ -250,12 +317,18 @@ _WINDOWS_CHI2 = {"uv_2200_3500": (2200, 3500), "edge_3550_3950": (3550, 3950), "
 
 
 def fit_jaxsedfit(spectrum_pkl: str | Path, name: str, out_dir: str | Path, *, basis: str | Path | None = None,
-                  sdss: bool = False, ssp_file: str | None = None) -> dict:
+                  sdss: bool = False, ssp_file: str | None = None, instrument: str | None = None,
+                  aperture_arcsec: float | None = None, resolving_power: float | None = None,
+                  plot_pdf: str | Path | None = None, polynomial_tilt: bool = False) -> dict:
     """Fit one spectrum in plain jaxsedfit (spectrum only, MAP) with the composite (``basis=None``) or a basis.
 
     Needs a jaxsedfit with the Fe II basis option. The setup is jaxsedfit's demo setup:
     power law, host, tied lines, Fe II and Balmer continuum, 4000 MAP steps; DESI (1.5"
-    fiber, R = 4000) or SDSS (3", R = 2000). Writes ``fit_<name>_<composite|basis>.npz``,
+    fiber, R = 4000) or SDSS (3", R = 2000); ``instrument``, ``aperture_arcsec`` and
+    ``resolving_power`` override these (for example BOSS: 2", R = 2000). With
+    ``plot_pdf`` jaxsedfit's standard spectrum figure (``plot_spectrum``) is saved there.
+    ``polynomial_tilt`` adds jaxsedfit's multiplicative flux-calibration polynomial (one
+    curvature term at the default order 2; off by default, as in jaxsedfit). Writes ``fit_<name>_<composite|basis>.npz``,
     appends a summary row (chi2/N overall and in the UV Fe II, Balmer-edge and optical Fe II
     windows) to ``summary.jsonl`` in ``out_dir`` and returns the row.
     """
@@ -281,13 +354,16 @@ def fit_jaxsedfit(spectrum_pkl: str | Path, name: str, out_dir: str | Path, *, b
                                             mean_weights=B["mean_weights"], wavelength_unit="angstrom")
     cfg = FitConfig(
         observation=Observation(object_id=name, redshift=z),
-        spectroscopy=SpectroscopyData(wave_obs=wave, fluxes=flux * to_mjy, errors=to_mjy / np.sqrt(ivar),
-                                      instrument="SDSS" if sdss else "DESI", aperture_diameter_arcsec=3.0 if sdss else 1.5,
-                                      resolving_power=2000.0 if sdss else 4000.0),
+        spectroscopy=SpectroscopyData(
+            wave_obs=wave, fluxes=flux * to_mjy, errors=to_mjy / np.sqrt(ivar),
+            instrument=instrument or ("SDSS" if sdss else "DESI"),
+            aperture_diameter_arcsec=aperture_arcsec or (3.0 if sdss else 1.5),
+            resolving_power=resolving_power or (2000.0 if sdss else 4000.0)),
         galaxy=GalaxyConfig(dsps_ssp_fn=ssp_file or os.environ.get("DSPS_SSP_FN", "tempdata.h5"), n_wave=512),
         agn=AGNConfig(**agn),
         spectrum=SpectrumConfig(power_law_enabled=True, host_enabled=True, lines_enabled=True, tied_lines=True,
-                                feii_enabled=True, balmer_continuum_enabled=True),
+                                feii_enabled=True, balmer_continuum_enabled=True,
+                                polynomial_tilt_enabled=True if polynomial_tilt else None),
         inference=InferenceConfig(method="map", map_steps=4000, learning_rate=5e-3, seed=3),
         output=OutputConfig(plot_fig=False, save_fig=False, save_result=False),
     )
@@ -295,6 +371,13 @@ def fit_jaxsedfit(spectrum_pkl: str | Path, name: str, out_dir: str | Path, *, b
     fitter = JAXSEDFit(cfg)
     result = fitter.fit(progress_bar=False)
     spec = result.predict().spectrum
+    if plot_pdf is not None:  # jaxsedfit's standard spectrum figure
+        import matplotlib
+
+        matplotlib.use("pdf")
+        fig = fitter.plot_spectrum(show_plot=False)
+        fig.savefig(plot_pdf)
+        matplotlib.pyplot.close(fig)
 
     def first(x):
         x = np.asarray(x, float)

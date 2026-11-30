@@ -58,6 +58,10 @@ class FeIIModelConfig:
         He II 4686).
     window_kms : float
         Half-width of each window in km/s (5000).
+    predict_in_windows : bool
+        Lines inside the windows keep their values from the term structure but pass no
+        gradient, so the data under a strong emission line cannot move the metal
+        parameters (the metal emission there is a prediction, not a fit). Default True.
     fe_window_mgii : bool
         Inside the Mg II window, Fe II lines also use the species-mean term
         strengths (``FE_MGWIN``).
@@ -108,6 +112,7 @@ class FeIIModelConfig:
     minor_flux_cap: float = 0.2
     window_lines: tuple[float, ...] = (MGII_WAVE, HBETA_WAVE, HGAMMA_WAVE, HDELTA_WAVE, HEII_WAVE)
     window_kms: float = 5000.0
+    predict_in_windows: bool = True
     fe_window_mgii: bool = True
     fast_params: bool = True
     fast_threshold: float = 1.0e-3

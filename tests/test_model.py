@@ -85,6 +85,28 @@ def test_window_rule():
     assert got2[1] / base[1] == pytest.approx(np.exp(1.0))
 
 
+def test_lines_in_windows_are_predictions_without_gradient():
+    """With predict_in_windows, window lines keep their values but pass no gradient to the metal parameters."""
+    import jax
+
+    ll = _toy_list()
+    on = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=True))
+    off = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=False))
+    p = _params(on)
+    np.testing.assert_allclose(np.asarray(M.line_intensities(p, on)), np.asarray(M.line_intensities(p, off)), rtol=1e-12)
+    inside = jnp.asarray(on["in_window"])
+    assert float(jnp.sum(inside)) > 0 and float(jnp.sum(1 - inside)) > 0
+    g_on = jax.grad(lambda q: jnp.sum(M.line_intensities(q, on) * inside))(p)
+    g_off = jax.grad(lambda q: jnp.sum(M.line_intensities(q, off) * inside))(p)
+    for k in ("th_up", "th_lo", "log_amp"):
+        if k in p:
+            assert np.all(np.asarray(g_on[k]) == 0.0)
+    assert any(np.any(np.asarray(g_off[k]) != 0.0) for k in ("th_up", "th_lo", "log_amp") if k in p)
+    # Lines outside the windows still constrain the parameters.
+    g_out = jax.grad(lambda q: jnp.sum(M.line_intensities(q, on) * (1 - inside)))(p)
+    assert any(np.any(np.asarray(g_out[k]) != 0.0) for k in ("th_up", "th_lo", "log_amp") if k in p)
+
+
 def test_tied_terms_take_species_mean():
     ll = _toy_list()
     md = M.build_metadata(ll, FeIIModelConfig(), masks={"m_mult": np.ones(len(ll.mult_names)),

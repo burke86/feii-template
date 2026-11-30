@@ -107,6 +107,7 @@ def build_metadata(ll: LineList, cfg: FeIIModelConfig, masks: Mapping[str, np.nd
         "is_fe": is_fe, "is_fe3": (ll.species == "FeIII").astype(float),
         "is_ti": (ll.species == "TiII").astype(float), "is_cr": (ll.species == "CrII").astype(float),
         "minor_species": minor_s, "in_window": in_win, "window_pred": pred,
+        "predict_in_windows": bool(cfg.predict_in_windows),
         "in_fit_range": ((lw > lo_fit) & (lw < hi_fit)).astype(float),
         "m_mult": m_mult, "m_up": m_up, "m_lo": m_lo, "sig_up": sig_up, "sig_lo": sig_lo,
         "species_names": tuple(sn), "n_species": len(sn), "i_fe": sn.index("FeII"),
@@ -207,6 +208,12 @@ def line_intensities(params, md):
     th_m = th_m * (1 - md["in_window"])
     amp = species_amplitudes(params, md)
     inten = amp[md["sidx"]] * md["base0"] / md["norm_s"][md["sidx"]] * jnp.exp(up_l + lo_l + th_m)
+    if md.get("predict_in_windows", False):
+        # Lines inside the strong-line windows are predicted from the term structure fitted elsewhere:
+        # same values, but no gradient, so the data under a strong emission line can move the line
+        # model and never the metal parameters (which would otherwise absorb line flux).
+        inside = jnp.asarray(md["in_window"]) > 0
+        inten = jnp.where(inside, jax.lax.stop_gradient(inten), inten)
     return minor_flux_cap(inten, md)
 
 
