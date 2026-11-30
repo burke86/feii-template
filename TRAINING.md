@@ -1,7 +1,7 @@
 # Training the Fe II basis
 
 This guide covers the learning runs that produce the K-component Fe II basis that jaxsedfit fits. In jaxsedfit
-the whole metal blend (Fe II, Fe III, Ti II and Cr II) is called the "Fe II" template.
+the whole metal blend (Fe II, Fe III, Ti II, Cr II and Ni II) is called the "Fe II" template.
 
 The pipeline has three steps. Each step is one command, and each step skips work that is already done, so a
 run can be stopped and restarted at any time.
@@ -35,7 +35,11 @@ Check the install with `pytest -q tests/test_training.py` (a few seconds).
 
 ## 2. Run everything
 
+**Start from empty fit directories.** The steps skip objects whose fit already exists, so fits from an older version
+of the code would be reused. Move any old results aside first:
+
 ```bash
+mkdir -p old_runs && mv training/learn_* training/basis validation/kselect old_runs/ 2>/dev/null
 tools/run_training.sh
 ```
 
@@ -70,8 +74,14 @@ The slices are defined in `src/feii_template/training.py` (`SLICES`):
 | `sliceA` | 0.05-0.25 | 2900-9250 | H-alpha, O I 8446, Ca II triplet |
 | `sliceB` | 0.25-0.45 | 2510-7840 | H-alpha |
 | `bridge` | 0.60-0.75 | 2200-5900 | (package default: Mg II, H-beta, H-gamma, H-delta, He II 4686) |
-| `sliceC` | 0.90-1.30 | 1580-5150 | C IV, He II 1640, O III] 1663, N III], Si II 1817, Al III, Si III], C III] |
-| `sliceD` | 1.50-2.20 | 1160-3900 | Ly-alpha, N V, Si IV + O IV], and the slice C lines |
+| `sliceC` | 0.90-1.30 | 1580-5150 | C IV, C III] |
+| `sliceD` | 1.50-2.20 | 1230-3900 | Ly-alpha, N V, Si IV + O IV], C IV, C III] |
+
+Only strong lines get windows (windows on weak lines suppressed real Fe II and Ni II). Windows are +-5000 km/s, and
++-10,000 km/s for the broad UV lines (Ly-alpha, N V, Si IV, C IV, C III]). The metal lines inside a window are a
+prediction, not a fit: they pass no gradient, and they use their species' mean term strengths, so the data under a
+strong line can never move the metal model. Term and multiplet deviations are bounded to about a factor of 20
+(`term_bound`). See `FeIIModelConfig` in `src/feii_template/config.py`.
 
 Which objects belong to which slice, and which are held out, is in `training/split.json` (keys `<slice>_train`,
 `<slice>_held_out`, and `known_bal` for BAL quasars found after selection; `bridge_extra_unused` lists 90 more
@@ -133,13 +143,16 @@ cfg.agn.feii_template = FeIITemplate(name="desi_nmf", wave=B["wave"], basis=B["b
   should reach about 1140-9280 Å; with fewer slices some Fe II is missing near the edges.
 - **Slice A host light.** Slice A objects have no host decomposition in the catalog; check the host component in their fits.
 
-## 7. Round 1 status (2026-11-29)
+## 7. Sending results back
 
-- Learning fits done: bridge (66) and slice C (37). Slices B, A and D are running with `tools/overnight3.sh`, which
-  then builds bases into `training/basis/feii_desi_nmf_spectral_K<K>.npz` and runs a K selection into
-  `validation/kselect_K<K>/`. Those two output names come from the older scripts. The commands above use
-  `training/basis/feii_basis_K<K>.npz` and `validation/kselect/`.
-- `tools/overnight3.sh`, `train_batch.py`, `training_fit_list.py`, `build_spectral_basis.py`, `kselect_args.py`,
-  `basis_validate.py` and `plot_basis_validate.py` are the scripts of that run. They will move to `tools/legacy/`
-  once it finishes; use the commands above instead.
-- The running log of decisions and results is `NOTES.md` in the prototype repository (`main` branch).
+Please send the whole `training/` directory (including every `learn_<slice>/fit_<object>.pkl`, not only the summaries),
+`validation/kselect/`, and `training/run_training.log`. The fit pickles are what we need to check the window
+predictions object by object.
+
+## 8. Round 2 changes (2026-11-30)
+
+Round 1 bases put large spurious components on Ly-alpha, N V, Si IV and C IV, because the metals absorbed strong-line
+flux. Round 2 changes: metal lines under strong lines are predicted (no gradient, species-mean terms), the broad UV
+lines get +-10,000 km/s windows, term deviations are bounded, Ni II is in the line list, slice D starts at 1230 Å,
+and jaxsedfit's line table has broad Al II 1671 with broad He II 1640 untied from broad O III] 1663. The running log
+of decisions and results is `NOTES.md` in the prototype repository (`main` branch).

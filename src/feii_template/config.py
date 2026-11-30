@@ -58,13 +58,41 @@ class FeIIModelConfig:
         He II 4686).
     window_kms : float
         Half-width of each window in km/s (5000).
+    wide_window_lines : tuple of float
+        Strong lines (rest Å) whose windows use ``wide_window_kms`` instead: the broad UV
+        lines (Ly-alpha, N V, Si IV, C IV, He II 1640, C III]), whose broad wings reach about
+        +-10,000 km/s. A line is only windowed if it is also in ``window_lines``.
+    wide_window_kms : float
+        Half-width (km/s) of the wide windows (10000).
+    term_bound : float
+        Smooth bound on the term-strength and multiplet log deviations: the model uses
+        ``term_bound * tanh(x / term_bound)``, so no term changes a line strength by more
+        than a factor of exp(term_bound) (about 20 for 3). Larger deviations are not atomic
+        data errors; they let edge lines absorb strong-line wings. None turns it off.
     predict_in_windows : bool
         Lines inside the windows keep their values from the term structure but pass no
         gradient, so the data under a strong emission line cannot move the metal
-        parameters (the metal emission there is a prediction, not a fit). Default True.
+        parameters (the metal emission there is a prediction, not a fit). Which term
+        strengths the window lines use is set by ``window_terms``. With this option on,
+        ``fe_window_all`` and ``fe_window_mgii`` are ignored. Default True.
+    window_terms : {"species_mean", "own", "hybrid"}
+        Term strengths of the window lines under ``predict_in_windows``.
+        "species_mean" (default): every window line, of every species and in every window
+        (Mg II included), uses the mean term strengths of its species and no Fe II multiplet
+        deviation. "own": each line uses its own fitted terms and multiplet deviation.
+        "hybrid": own terms only where each term has at least ``window_own_term_min_frac``
+        of its line strength outside the windows, species mean otherwise. Own terms can
+        carry boosts that window-edge lines picked up by fitting strong-line wings.
+    window_own_term_min_frac : float
+        Threshold of the "hybrid" rule (0.5).
+    fe_window_all : bool
+        Fe II lines inside every window (not only Mg II's, see ``fe_window_mgii``) use the
+        species-mean term strengths, so Fe II under C IV, He II, C III], H-beta ... is
+        predicted from the whole Fe II term population rather than from terms that only
+        have lines inside windows. Only used with ``predict_in_windows=False``. Default False.
     fe_window_mgii : bool
         Inside the Mg II window, Fe II lines also use the species-mean term
-        strengths (``FE_MGWIN``).
+        strengths (``FE_MGWIN``). Only used with ``predict_in_windows=False``.
     fast_params : bool
         Free multiplet deviations and term strengths only where they carry flux in
         the warm-start intensities (``FAST_PARAMS``); the others are tied to their
@@ -112,7 +140,13 @@ class FeIIModelConfig:
     minor_flux_cap: float = 0.2
     window_lines: tuple[float, ...] = (MGII_WAVE, HBETA_WAVE, HGAMMA_WAVE, HDELTA_WAVE, HEII_WAVE)
     window_kms: float = 5000.0
+    wide_window_lines: tuple[float, ...] = (1215.67, 1240.14, 1399.8, 1549.06, 1640.42, 1908.73)
+    wide_window_kms: float = 10000.0
+    term_bound: float | None = 3.0
     predict_in_windows: bool = True
+    window_terms: str = "species_mean"
+    window_own_term_min_frac: float = 0.5
+    fe_window_all: bool = False
     fe_window_mgii: bool = True
     fast_params: bool = True
     fast_threshold: float = 1.0e-3
@@ -120,7 +154,7 @@ class FeIIModelConfig:
     term_sigma_minor: float = 3.0
     multiplet_sigma: float = 1.0
     ratio_priors: dict[str, tuple[float, float]] = field(
-        default_factory=lambda: {"CrII": (0.05, 1.0), "TiII": (0.05, 1.0), "FeIII": (0.03, 1.5)}
+        default_factory=lambda: {"CrII": (0.05, 1.0), "TiII": (0.05, 1.0), "NiII": (0.03, 1.0), "FeIII": (0.03, 1.5)}
     )
     anchor_sigma: float = 3.0
     width_min: float = 300.0

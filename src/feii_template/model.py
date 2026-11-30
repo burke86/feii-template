@@ -36,7 +36,7 @@ import numpy as np
 from .config import C_KMS, MGII_WAVE, FeIIModelConfig
 from .linelist import LineList
 
-MINOR_SPECIES = ("TiII", "CrII")
+MINOR_SPECIES = ("TiII", "CrII", "NiII")
 
 
 def make_grid(cfg: FeIIModelConfig) -> tuple[np.ndarray, np.ndarray]:
@@ -81,10 +81,37 @@ def build_metadata(ll: LineList, cfg: FeIIModelConfig, masks: Mapping[str, np.nd
     base0 = 10 ** ll.loggf / (lw / 4500.0) ** 3
     norm_s = np.bincount(ll.species_index, base0, minlength=len(sn))
     centers = list(cfg.window_lines)
-    in_win = np.any([np.abs(lw - c) < c * cfg.window_kms / C_KMS for c in centers], axis=0).astype(float)
+    wide = [float(c) for c in getattr(cfg, "wide_window_lines", ())]
+    kms = [getattr(cfg, "wide_window_kms", cfg.window_kms) if any(abs(c - x) < 0.5 for x in wide) else cfg.window_kms
+           for c in centers]
+    in_win = np.any([np.abs(lw - c) < c * k / C_KMS for c, k in zip(centers, kms)], axis=0).astype(float)
     in_mg = (np.abs(lw - MGII_WAVE) < MGII_WAVE * cfg.window_kms / C_KMS).astype(float)
     is_fe = ll.is_fe.astype(float)
-    pred = in_win * (1.0 - is_fe) + (1.0 if cfg.fe_window_mgii else 0.0) * in_mg * is_fe
+    fe_windows = in_win if getattr(cfg, "fe_window_all", False) else (in_mg if cfg.fe_window_mgii else 0.0 * in_mg)
+    pred = in_win * (1.0 - is_fe) + fe_windows * is_fe
+    keep_theta = 1.0 - in_win
+    if cfg.predict_in_windows and cfg.window_terms == "species_mean":
+        # Every window line, of every species, takes its species' mean terms and no multiplet deviation: the
+        # prediction uses only what the whole term population outside the windows says, never single terms
+        # set by a few window-edge lines.
+        pred = in_win
+    elif cfg.predict_in_windows:
+        if cfg.window_terms not in ("own", "hybrid"):
+            raise ValueError(f"window_terms must be 'species_mean', 'own' or 'hybrid', not {cfg.window_terms!r}")
+        # "own": every window line keeps its own terms and multiplet deviation. "hybrid": only where the lines
+        # outside the windows constrain them (window_own_term_min_frac); otherwise the species mean.
+        in_range = (lw > cfg.fit_range[0]) & (lw < cfg.fit_range[1])
+        wgt = base0 / norm_s[ll.species_index] * in_range
+
+        def frac_out(idx, n):
+            tot = np.bincount(idx, wgt, minlength=n)
+            return np.bincount(idx, wgt * (1.0 - in_win), minlength=n) / np.maximum(tot, 1e-300)
+
+        t = 0.0 if cfg.window_terms == "own" else float(cfg.window_own_term_min_frac)
+        own = ((frac_out(ll.up_index, len(ll.up_names))[ll.up_index] >= t)
+               & (frac_out(ll.lo_index, len(ll.lo_names))[ll.lo_index] >= t)).astype(float)
+        pred = in_win * (1.0 - own)
+        keep_theta = 1.0 - in_win * (frac_out(ll.mult_index, len(ll.mult_names))[ll.mult_index] < t)
     if masks is None:
         m_mult = np.ones(len(ll.mult_names))
         m_up = np.ones(len(ll.up_names))
@@ -106,8 +133,10 @@ def build_metadata(ll: LineList, cfg: FeIIModelConfig, masks: Mapping[str, np.nd
         "up_sp": ll.up_species.astype(np.int32), "lo_sp": ll.lo_species.astype(np.int32),
         "is_fe": is_fe, "is_fe3": (ll.species == "FeIII").astype(float),
         "is_ti": (ll.species == "TiII").astype(float), "is_cr": (ll.species == "CrII").astype(float),
-        "minor_species": minor_s, "in_window": in_win, "window_pred": pred,
+        "is_ni": (ll.species == "NiII").astype(float),
+        "minor_species": minor_s, "in_window": in_win, "window_pred": pred, "keep_theta": keep_theta,
         "predict_in_windows": bool(cfg.predict_in_windows),
+        "term_bound": None if getattr(cfg, "term_bound", None) is None else float(cfg.term_bound),
         "in_fit_range": ((lw > lo_fit) & (lw < hi_fit)).astype(float),
         "m_mult": m_mult, "m_up": m_up, "m_lo": m_lo, "sig_up": sig_up, "sig_lo": sig_lo,
         "species_names": tuple(sn), "n_species": len(sn), "i_fe": sn.index("FeII"),
@@ -137,7 +166,7 @@ def species_amplitudes(params, md):
     """Species amplitudes in the order of ``md["species_names"]``.
 
     Fe II is ``exp(log_amp)``. Each other species has a log ratio ``d_<species>``
-    to Fe II; for Ti II and Cr II the ratio is smoothly bounded below ``minor_cap``.
+    to Fe II; for Ti II, Cr II and Ni II the ratio is smoothly bounded below ``minor_cap``.
     """
     a_fe = jnp.exp(params["log_amp"])
     amps = []
@@ -166,14 +195,16 @@ def tied(th, mask, seg, n):
 
 
 def minor_flux_cap(inten, md):
-    """Soft cap of the Ti II and Cr II rendered flux at ``minor_flux_cap`` x Fe II."""
+    """Soft cap of the Ti II, Cr II and Ni II rendered flux at ``minor_flux_cap`` x Fe II."""
     cap = md["minor_flux_cap"]
     if cap <= 0:
         return inten
     rng = md["in_fit_range"]
     f_fe = jnp.sum(inten * md["is_fe"] * rng)
     out = inten
-    for key in ("is_ti", "is_cr"):
+    for key in ("is_ti", "is_cr", "is_ni"):
+        if key not in md:
+            continue
         ms = md[key]
         ratio = jnp.sum(inten * ms * rng) / jnp.maximum(f_fe, 1e-300)
         fac = (1.0 + (ratio / cap) ** 4) ** -0.25
@@ -181,12 +212,18 @@ def minor_flux_cap(inten, md):
     return out
 
 
+def bounded(x, md):
+    """Term or multiplet log deviation after the smooth bound ``term_bound * tanh(x / term_bound)``."""
+    b = md.get("term_bound")
+    return x if b is None else b * jnp.tanh(x / b)
+
+
 def raw_intensities(params, md):
     """Intensities with tying but without the window rule or caps (prototype ``inten_dbg``)."""
     n = md["n_species"]
-    up = tied(params["th_up"], md["m_up"], md["up_sp"], n)
-    lo = tied(params["th_lo"], md["m_lo"], md["lo_sp"], n)
-    th_m = md["is_fe"] * md["m_mult"][md["midx"]] * params["theta"][md["midx"]]
+    up = tied(bounded(params["th_up"], md), md["m_up"], md["up_sp"], n)
+    lo = tied(bounded(params["th_lo"], md), md["m_lo"], md["lo_sp"], n)
+    th_m = md["is_fe"] * md["m_mult"][md["midx"]] * bounded(params["theta"], md)[md["midx"]]
     amp = species_amplitudes(params, md)
     return amp[md["sidx"]] * md["base0"] / md["norm_s"][md["sidx"]] * jnp.exp(up[md["uidx"]] + lo[md["lidx"]] + th_m)
 
@@ -196,16 +233,16 @@ def line_intensities(params, md):
     if md.get("mode") == "template":
         return jnp.exp(params["log_amp_k"]) @ md["basis"]
     n = md["n_species"]
-    up_eff = tied(params["th_up"], md["m_up"], md["up_sp"], n)
-    lo_eff = tied(params["th_lo"], md["m_lo"], md["lo_sp"], n)
+    up_eff = tied(bounded(params["th_up"], md), md["m_up"], md["up_sp"], n)
+    lo_eff = tied(bounded(params["th_lo"], md), md["m_lo"], md["lo_sp"], n)
     up_l, lo_l = up_eff[md["uidx"]], lo_eff[md["lidx"]]
-    th_m = md["is_fe"] * md["m_mult"][md["midx"]] * params["theta"][md["midx"]]
+    th_m = md["is_fe"] * md["m_mult"][md["midx"]] * bounded(params["theta"], md)[md["midx"]]
     pred = md["window_pred"]
     up_mean = _segment_mean(up_eff, md["up_sp"], n)
     lo_mean = _segment_mean(lo_eff, md["lo_sp"], n)
     up_l = (1 - pred) * up_l + pred * up_mean[md["sidx"]]
     lo_l = (1 - pred) * lo_l + pred * lo_mean[md["sidx"]]
-    th_m = th_m * (1 - md["in_window"])
+    th_m = th_m * md.get("keep_theta", 1 - md["in_window"])
     amp = species_amplitudes(params, md)
     inten = amp[md["sidx"]] * md["base0"] / md["norm_s"][md["sidx"]] * jnp.exp(up_l + lo_l + th_m)
     if md.get("predict_in_windows", False):

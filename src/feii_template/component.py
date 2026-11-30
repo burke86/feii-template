@@ -126,6 +126,10 @@ def _params_from_arrays(linelist, *, mult_names, up_names, lo_names, theta, th_u
     for i, s in enumerate(species):
         if i != ife and s in linelist.species_names:
             out[f"d_{s}"] = float(log_sp[i] - log_sp[ife])
+    # Species added after the reference fit (Ni II) start at their prior's ratio.
+    for s in linelist.species_names:
+        if s != "FeII":
+            out.setdefault(f"d_{s}", float(np.log(cfg.ratio_priors.get(s, (0.05, 1.0))[0])))
     if masks is not None:
         out["masks"] = {
             "m_mult": _map_by_name(masks["m_mult"], mult_names, linelist.mult_names),

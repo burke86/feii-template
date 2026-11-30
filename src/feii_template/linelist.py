@@ -25,8 +25,9 @@ KURUCZ_URLS = {
     "TiII": "http://kurucz.harvard.edu/atoms/2201/gf2201.pos",
     "CrII": "http://kurucz.harvard.edu/atoms/2401/gf2401.pos",
     "FeIII": "http://kurucz.harvard.edu/atoms/2602/gf2602.pos",
+    "NiII": "http://kurucz.harvard.edu/atoms/2801/gf2801.pos",
 }
-SPECIES_ORDER = ("FeII", "TiII", "CrII", "FeIII")
+SPECIES_ORDER = ("FeII", "TiII", "CrII", "FeIII", "NiII")
 
 
 def data_path(name: str) -> Path:

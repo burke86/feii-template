@@ -34,9 +34,9 @@ from .linelist import data_path
 
 # Strong lines added to the window rule per slice (rest Å, vacuum). The package default already
 # covers Mg II, H-beta, H-gamma, H-delta and He II 4686.
-_WINDOWS_UV = (1549.06, 1640.42, 1663.48, 1750.26, 1817.0, 1857.4, 1892.03, 1908.73)  # C IV ... C III]
+_WINDOWS_UV = (1549.06, 1908.73)  # C IV, C III] (only strong lines: weak-line windows suppressed real Fe II / Ni II)
 _WINDOWS_FAR_UV = (1215.67, 1240.14, 1399.8)  # Ly-alpha, N V, Si IV + O IV]
-_WINDOWS_RED = (6564.61, 8446.36, 8500.36, 8544.44, 8664.52)  # H-alpha, O I 8446, Ca II triplet
+_WINDOWS_RED = (6564.61, 8500.36, 8544.44, 8664.52)  # H-alpha, Ca II triplet
 
 
 @dataclass(frozen=True)
@@ -55,10 +55,10 @@ SLICES = {
     "sliceB": Slice("sliceB", (0.25, 0.45), (2510.0, 7840.0), _WINDOWS_RED[:1], "sliceB_sample.fits"),
     "bridge": Slice("bridge", (0.60, 0.75), None, (), "bridge_sample.fits bridge_sample2.fits"),
     "sliceC": Slice("sliceC", (0.90, 1.30), (1580.0, 5150.0), _WINDOWS_UV, "sliceC_sample.fits"),
-    "sliceD": Slice("sliceD", (1.50, 2.20), (1160.0, 3900.0), _WINDOWS_FAR_UV + _WINDOWS_UV, "sliceD_sample.fits"),
+    "sliceD": Slice("sliceD", (1.50, 2.20), (1230.0, 3900.0), _WINDOWS_FAR_UV + _WINDOWS_UV, "sliceD_sample.fits"),
 }
 CHI2_MAX = 3.5  # learning fits above this (e.g. unflagged BAL troughs) are left out of the basis
-METAL_SPECIES = ("FeII", "FeIII", "TiII", "CrII")
+METAL_SPECIES = ("FeII", "FeIII", "TiII", "CrII", "NiII")
 
 
 def load_split(root: str | Path = "training") -> dict:
@@ -243,7 +243,7 @@ def basis_report(path: str | Path) -> str:
 
 def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, species: Iterable[str] = METAL_SPECIES,
                          fwhm: float = 900.0, dv: float = 25.0, iters: int = 3000, restarts: int = 3,
-                         seed: int = 2, line_mask_kms: float = 0.0) -> dict:
+                         seed: int = 2, line_mask_kms: float = 0.0, min_coverage: int = 20) -> dict:
     """Masked NMF of the fits' rendered metal spectra into K basis spectra for jaxsedfit.
 
     Each fit's line intensities (window rules applied) of ``species`` are rendered at FWHM
@@ -273,6 +273,11 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
     M = np.array([(grid > lo) & (grid < hi) for lo, hi in cov], dtype=float)
     line_masked = strong_line_mask(grid, line_mask_kms) if line_mask_kms else np.zeros(grid.size, dtype=bool)
     M = M * ~line_masked  # strong-line windows never shape the components
+    # Only pixels observed by at least min_coverage training fits are learned: where few objects cover a
+    # pixel, nothing anchors a component's amplitude and NMF can inflate it by orders of magnitude.
+    n_cov = M.sum(0)
+    well = n_cov >= min_coverage
+    M = M * well
     MV = M * V
     rng = np.random.default_rng(seed)
     best = None
@@ -286,7 +291,10 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
         if best is None or err < best[0]:
             best = (err, W.copy(), H.copy())
     err, W, H = best
-    lr = (float(cov[:, 0].min()), float(cov[:, 1].max()))
+    span = np.flatnonzero(well)
+    if span.size == 0:
+        raise ValueError(f"no pixel is covered by {min_coverage} training fits")
+    lr = (float(grid[span[0]]), float(grid[span[-1]]))
     # No template enters the basis: zero outside the learned range, 100 A cosine taper inside each edge.
     taper = np.clip(np.minimum(grid - lr[0], lr[1] - grid) / 100.0, 0.0, 1.0)
     # Under the strong lines the basis is bridged linearly from the window edges (smooth Fe II there).
@@ -294,10 +302,16 @@ def build_spectral_basis(fit_files: Sequence[str], k: int, out: str | Path, *, s
     H = H * (0.5 - 0.5 * np.cos(np.pi * taper))
     scale_h = np.maximum(H.sum(1, keepdims=True), 1e-300)
     H, W = H / scale_h, W * scale_h.T
-    # Typical amplitude of each component among the objects that use it (W above 5% of its maximum), so
-    # a component carried by a few objects (one redshift slice) is not inflated or shrunk by the others.
-    typical = np.array([np.median(w[w > 0.05 * w.max()]) if w.max() > 0 else 0.0 for w in W.T])
-    basis = H * typical[:, None]
+    # Reference shape from the data: amplitudes such that the summed basis matches the median metal spectrum
+    # of the training fits (per pixel, over the fits that observe it), fitted by non-negative least squares
+    # on the learned range. A component the fit drops keeps 5% of the mean amplitude so it stays usable.
+    from scipy.optimize import nnls
+
+    target = np.array([np.median(V[M[:, j] > 0, j]) if M[:, j].any() else 0.0 for j in range(V.shape[1])])
+    fit_px = np.flatnonzero(M.sum(0) > 0)[::4]
+    amp, _ = nnls(H[:, fit_px].T, target[fit_px])
+    amp = np.maximum(amp, 0.05 * max(float(amp.mean()), 1e-300))
+    basis = H * amp[:, None]
     mean_weights = np.ones(basis.shape[0])
     band = (grid > FEII_OPTICAL_BAND_A[0]) & (grid < FEII_OPTICAL_BAND_A[1])
     basis *= FEII_OPTICAL_BAND_MEAN / np.mean(basis.sum(0)[band])

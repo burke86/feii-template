@@ -59,9 +59,10 @@ def test_render_known_line():
 
 
 def test_window_rule():
-    """Inside the Mg II window, minor species and Fe II use species-mean terms and Fe II loses theta."""
+    """Legacy rule (predict_in_windows off): inside the Mg II window, minor species and Fe II use species-mean
+    terms and Fe II loses theta."""
     ll = _toy_list()
-    cfg = FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0)
+    cfg = FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=False, term_bound=None)
     md = M.build_metadata(ll, cfg)
     base = np.asarray(M.line_intensities(_params(md), md))
     up = list(ll.up_names)
@@ -80,20 +81,27 @@ def test_window_rule():
     # Ti II inside and outside: the Ti II mean equals the term value here.
     assert ratio[2] == pytest.approx(np.exp(2.0)) and ratio[3] == pytest.approx(np.exp(2.0))
     # Without the Fe II rule under Mg II, the Fe II line keeps its own term (but still no theta).
-    md2 = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, fe_window_mgii=False))
+    md2 = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, fe_window_mgii=False,
+                                               predict_in_windows=False, term_bound=None))
     got2 = np.asarray(M.line_intensities(_params(md2, th_up=jnp.asarray(th_up), theta=jnp.asarray(theta)), md2))
     assert got2[1] / base[1] == pytest.approx(np.exp(1.0))
 
 
 def test_lines_in_windows_are_predictions_without_gradient():
-    """With predict_in_windows, window lines keep their values but pass no gradient to the metal parameters."""
+    """With predict_in_windows, window lines whose terms are constrained outside the windows keep their own terms
+    and multiplet deviation (here every line: threshold 0) but pass no gradient to the metal parameters."""
     import jax
 
     ll = _toy_list()
-    on = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=True))
+    on = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=True,
+                                              window_terms="own"))
     off = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=False))
     p = _params(on)
-    np.testing.assert_allclose(np.asarray(M.line_intensities(p, on)), np.asarray(M.line_intensities(p, off)), rtol=1e-12)
+    p["theta"] = jnp.linspace(-1.0, 1.0, len(ll.mult_names))
+    p["th_up"] = jnp.linspace(-2.0, 2.0, len(ll.up_names))
+    assert not np.allclose(np.asarray(M.line_intensities(p, off)), np.asarray(M.raw_intensities(p, off)))
+    np.testing.assert_allclose(np.asarray(M.line_intensities(p, on)), np.asarray(M.raw_intensities(p, on)), rtol=1e-12)
+    assert np.all(np.asarray(on["window_pred"]) == 0.0)
     inside = jnp.asarray(on["in_window"])
     assert float(jnp.sum(inside)) > 0 and float(jnp.sum(1 - inside)) > 0
     g_on = jax.grad(lambda q: jnp.sum(M.line_intensities(q, on) * inside))(p)
@@ -105,6 +113,47 @@ def test_lines_in_windows_are_predictions_without_gradient():
     # Lines outside the windows still constrain the parameters.
     g_out = jax.grad(lambda q: jnp.sum(M.line_intensities(q, on) * (1 - inside)))(p)
     assert any(np.any(np.asarray(g_out[k]) != 0.0) for k in ("th_up", "th_lo", "log_amp") if k in p)
+
+
+def test_window_term_rules():
+    """Default: every window line takes the species mean and no multiplet deviation. "hybrid": a window line keeps
+    its own terms only if the terms have enough line strength outside the windows."""
+    ll0 = _toy_list()
+    dflt = M.build_metadata(ll0, FeIIModelConfig())
+    assert np.array_equal(np.asarray(dflt["window_pred"]), np.asarray(dflt["in_window"]))
+    assert np.array_equal(np.asarray(dflt["keep_theta"]), 1.0 - np.asarray(dflt["in_window"]))
+    with pytest.raises(ValueError):
+        M.build_metadata(ll0, FeIIModelConfig(window_terms="mean"))
+    ll = _toy_list()
+    md = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, predict_in_windows=True,
+                                              window_terms="hybrid", window_own_term_min_frac=0.5))
+    lw = np.asarray(ll.wave)
+    pred, keep = np.asarray(md["window_pred"]), np.asarray(md["keep_theta"])
+    i_fe = int(np.where(lw == 2800.0)[0][0])  # Fe II terms c and d have lines only inside the Mg II window
+    assert pred[i_fe] == 1.0 and keep[i_fe] == 0.0
+    assert np.all(pred[np.asarray(md["in_window"]) == 0] == 0.0)
+    assert np.all(keep[np.asarray(md["in_window"]) == 0] == 1.0)
+    md0 = M.build_metadata(ll, FeIIModelConfig(predict_in_windows=True, window_terms="own"))
+    assert np.all(np.asarray(md0["window_pred"]) == 0.0)
+
+
+def test_term_bound_and_wide_windows():
+    """Term deviations saturate at term_bound; wide windows apply to the listed broad UV lines only."""
+    ll = _toy_list()
+    md = M.build_metadata(ll, FeIIModelConfig(minor_cap=0.0, minor_flux_cap=0.0, term_bound=3.0))
+    base = np.asarray(M.raw_intensities(_params(md), md))
+    i_out = int(np.where(np.asarray(ll.wave) == 4500.0)[0][0])
+    theta = np.zeros(len(ll.mult_names))
+    theta[list(ll.mult_names).index("FeII:a-FeII:b")] = 50.0
+    got = np.asarray(M.raw_intensities(_params(md, theta=jnp.asarray(theta)), md))
+    assert got[i_out] / base[i_out] == pytest.approx(np.exp(3.0), rel=1e-6)
+    lw = np.array([1549.06 * (1 + 7000 / 299792.458)])
+    one = LineList(wave=lw, loggf=np.zeros(1), elo=np.zeros(1), eup=np.ones(1), mult=np.array(["FeII:a-FeII:b"]))
+    wide = M.build_metadata(one, FeIIModelConfig(window_lines=(1549.06,), grid_min=1400.0, grid_max=1700.0,
+                                                 fit_range=(1450.0, 1650.0)))
+    narrow = M.build_metadata(one, FeIIModelConfig(window_lines=(1549.06,), wide_window_lines=(), grid_min=1400.0,
+                                                   grid_max=1700.0, fit_range=(1450.0, 1650.0)))
+    assert wide["in_window"][0] == 1.0 and narrow["in_window"][0] == 0.0
 
 
 def test_tied_terms_take_species_mean():
